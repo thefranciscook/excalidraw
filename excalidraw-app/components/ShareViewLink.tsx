@@ -11,7 +11,8 @@ import "./ShareViewLink.scss";
 // Links to a board on the self-hosted board server (whiteboard-sync/shares.js).
 // Anyone with a link can look at the board; with an edit link they can also
 // change it, together with you. A link stops working when it expires or is
-// turned off.
+// turned off; a turned-off link stays in the list, and can be turned back on,
+// until it would have expired.
 
 type Role = "view" | "edit";
 
@@ -23,6 +24,8 @@ type Share = {
   createdAt: number;
   expiresAt: number;
   expired: boolean;
+  /** when it was turned off */
+  revokedAt?: number;
 };
 
 type ShareList = {
@@ -147,8 +150,8 @@ export const ShareViewLinkDialog = ({
     if (
       !window.confirm(
         role === "edit"
-          ? "Turn this link off? Anyone who has it won't be able to see or edit the board anymore. Their saved changes stay."
-          : "Turn this link off? Anyone who has it won't be able to see the board anymore.",
+          ? "Turn this link off? Anyone who has it won't be able to see or edit the board anymore, until you turn it back on. Their saved changes stay."
+          : "Turn this link off? Anyone who has it won't be able to see the board anymore, until you turn it back on.",
       )
     ) {
       return;
@@ -164,8 +167,53 @@ export const ShareViewLinkDialog = ({
     }
   };
 
+  const restore = async ({ token }: Share) => {
+    try {
+      await api(`${base}/${encodeURIComponent(token)}/restore`, {
+        method: "POST",
+      });
+      await load();
+    } catch (e: any) {
+      setError(`Couldn't turn the link back on (${e.message}).`);
+    }
+  };
+
   const createdShare = list?.shares.find((s) => s.token === created);
-  const others = (list?.shares ?? []).filter((s) => s.token !== created);
+  const all = list?.shares ?? [];
+  const others = all.filter((s) => s.token !== created && !s.revokedAt);
+  const turnedOff = all.filter((s) => s.revokedAt);
+  // links with the same name are told apart by the start of their token
+  const sameName = (s: Share) =>
+    !!s.label && all.filter((o) => o.label === s.label).length > 1;
+
+  const linkMeta = (s: Share) => (
+    <div className="ShareViewLink__linkMeta">
+      {s.label ? (
+        <strong title={shareUrl(s.token)}>{s.label}</strong>
+      ) : (
+        <code title={shareUrl(s.token)}>…/s/{s.token.slice(0, 8)}…</code>
+      )}
+      <span
+        className={
+          s.expired || s.revokedAt ? "ShareViewLink__expired" : undefined
+        }
+      >
+        {s.role === "edit" ? "Can edit" : "Can view"}
+        {" · "}
+        {s.revokedAt
+          ? `turned off ${formatDate(s.revokedAt)}`
+          : s.expired
+          ? `expired ${formatDate(s.expiresAt)}`
+          : `expires ${formatDate(s.expiresAt)}`}
+        {s.label && sameName(s) && (
+          <>
+            {" · "}
+            <code title={shareUrl(s.token)}>…/s/{s.token.slice(0, 8)}…</code>
+          </>
+        )}
+      </span>
+    </div>
+  );
 
   return (
     <Dialog
@@ -269,24 +317,7 @@ export const ShareViewLinkDialog = ({
           <ul className="ShareViewLink__list">
             {others.map((s) => (
               <li key={s.token}>
-                <div className="ShareViewLink__linkMeta">
-                  {s.label ? (
-                    <strong title={shareUrl(s.token)}>{s.label}</strong>
-                  ) : (
-                    <code title={shareUrl(s.token)}>
-                      …/s/{s.token.slice(0, 8)}…
-                    </code>
-                  )}
-                  <span
-                    className={s.expired ? "ShareViewLink__expired" : undefined}
-                  >
-                    {s.role === "edit" ? "Can edit" : "Can view"}
-                    {" · "}
-                    {s.expired
-                      ? `expired ${formatDate(s.expiresAt)}`
-                      : `expires ${formatDate(s.expiresAt)}`}
-                  </span>
-                </div>
+                {linkMeta(s)}
                 <div className="ShareViewLink__linkActions">
                   {!s.expired && (
                     <button
@@ -304,6 +335,24 @@ export const ShareViewLinkDialog = ({
                     onClick={() => revoke(s)}
                   >
                     {s.expired ? "Remove" : "Turn off"}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {turnedOff.length > 0 && (
+        <section>
+          <h3>Turned off</h3>
+          <ul className="ShareViewLink__list">
+            {turnedOff.map((s) => (
+              <li key={s.token}>
+                {linkMeta(s)}
+                <div className="ShareViewLink__linkActions">
+                  <button type="button" onClick={() => restore(s)}>
+                    Turn back on
                   </button>
                 </div>
               </li>

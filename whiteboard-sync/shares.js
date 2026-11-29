@@ -7,9 +7,10 @@
 // so links can't be guessed or worked out from a board's id or name. A
 // viewer only ever learns the token, never the board's id.
 //
-// Links expire (30 days unless asked otherwise) and can be turned off. Both
-// stay on record for a while afterwards, so the viewer is told the link
-// expired or was turned off, rather than that it never existed.
+// Links expire (30 days unless asked otherwise) and can be turned off, and
+// turned back on until they expire. Both stay on record for a while
+// afterwards, so the viewer is told the link expired or was turned off,
+// rather than that it never existed.
 const fs = require("fs");
 const crypto = require("crypto");
 
@@ -121,6 +122,7 @@ const createShares = (file, { now = Date.now } = {}) => {
     createdAt: s.createdAt,
     expiresAt: s.expiresAt,
     expired: now() >= s.expiresAt,
+    ...(s.revokedAt ? { revokedAt: s.revokedAt } : {}),
   });
 
   return {
@@ -151,10 +153,13 @@ const createShares = (file, { now = Date.now } = {}) => {
       return view(token, shares[token]);
     },
 
-    // the board's links that haven't been turned off, newest first
+    // The board's links, newest first. A turned-off link is listed (with
+    // `revokedAt`) until it would have expired, so it can be turned back on;
+    // turning off an expired link removes it from the list.
     list(boardId) {
+      const t = now();
       return Object.entries(shares)
-        .filter(([, s]) => s.boardId === boardId && !s.revokedAt)
+        .filter(([, s]) => s.boardId === boardId && !(s.revokedAt && t >= s.expiresAt))
         .map(([token, s]) => view(token, s))
         .sort((a, b) => b.createdAt - a.createdAt);
     },
@@ -165,6 +170,18 @@ const createShares = (file, { now = Date.now } = {}) => {
       if (!s || s.boardId !== boardId) return false;
       if (!s.revokedAt) {
         s.revokedAt = now();
+        save();
+      }
+      return true;
+    },
+
+    // turns a turned-off link back on, until it expires; false when the board
+    // has no such link or it has expired
+    restore(boardId, token) {
+      const s = Object.hasOwn(shares, token) && shares[token];
+      if (!s || s.boardId !== boardId || now() >= s.expiresAt) return false;
+      if (s.revokedAt) {
+        delete s.revokedAt;
         save();
       }
       return true;

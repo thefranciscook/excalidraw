@@ -16,11 +16,13 @@
 // Share links (shares.js): "view" links to look at a board, "edit" links to
 // also change it. Managing them is behind the site login:
 //
-//   GET    /api/boards/:id/shares         {shares: [{token, role, label, createdAt, expiresAt, expired}],
-//                                          contact, defaultDays, defaultEditDays, maxDays}
+//   GET    /api/boards/:id/shares         {shares: [{token, role, label, createdAt, expiresAt, expired,
+//                                          revokedAt?}], contact, defaultDays, defaultEditDays, maxDays}
+//                                         (turned-off links are listed until they'd have expired)
 //   POST   /api/boards/:id/shares         new link {days?, role?, label?} (30 days, 7 for an edit link)
 //                                         -> {token, role, label, createdAt, expiresAt}
 //   DELETE /api/boards/:id/shares/:token  turn a link off
+//   POST   /api/boards/:id/shares/:token/restore  turn it back on (404 once it has expired)
 //
 // Opening them is public (Caddy lets /s/* and /api/shared/* past its login):
 //
@@ -669,7 +671,7 @@ http
         if (!res.headersSent) send(res, 502);
       });
     }
-    const m = url.pathname.match(/^\/api\/boards(?:\/([^/]+)(\/head|\/duplicate|\/shares(?:\/([^/]+))?|\/versions(?:\/([^/]+)(?:\/(restore|copy))?)?)?)?$/);
+    const m = url.pathname.match(/^\/api\/boards(?:\/([^/]+)(\/head|\/duplicate|\/shares(?:\/([^/]+)(\/restore)?)?|\/versions(?:\/([^/]+)(?:\/(restore|copy))?)?)?)?$/);
     if (!m) return send(res, 404);
     const id = m[1];
 
@@ -722,7 +724,7 @@ http
     }
 
     if (m[2] && m[2].startsWith("/versions")) {
-      return handleVersions(req, res, id, board, m[4], m[5]).catch((e) => {
+      return handleVersions(req, res, id, board, m[5], m[6]).catch((e) => {
         console.error("version request failed:", e.message);
         if (!res.headersSent) send(res, 502);
       });
@@ -730,6 +732,10 @@ http
 
     if (m[2] && m[2].startsWith("/shares")) {
       const token = m[3];
+      if (token && m[4]) {
+        if (req.method !== "POST") return send(res, 405);
+        return send(res, shares.restore(id, token) ? 204 : 404);
+      }
       if (token) {
         if (req.method !== "DELETE") return send(res, 405);
         return send(res, shares.revoke(id, token) ? 204 : 404);

@@ -63,11 +63,47 @@ test("a turned-off link stops working, and only its board can turn it off", () =
   assert.equal(shares.resolve(a.token).status, "ok");
   assert.equal(shares.revoke("board00001", a.token), true);
   assert.deepEqual(shares.resolve(a.token), { status: "revoked" });
+  // still listed, as turned off, so its owner can see it and turn it back on
   assert.deepEqual(
-    shares.list("board00001").map((s) => s.token),
-    [b.token],
+    new Map(shares.list("board00001").map((s) => [s.token, !!s.revokedAt])),
+    new Map([
+      [a.token, true],
+      [b.token, false],
+    ]),
   );
   assert.equal(shares.revoke("board00001", "nope"), false);
+});
+
+test("a turned-off link can be turned back on until it expires", () => {
+  const { clock, open } = setup();
+  const shares = open();
+  const a = shares.create("board00001", 10);
+  shares.revoke("board00001", a.token);
+  assert.equal(shares.restore("board00002", a.token), false);
+  assert.equal(shares.resolve(a.token).status, "revoked");
+  assert.equal(shares.restore("board00001", a.token), true);
+  assert.equal(shares.resolve(a.token).status, "ok");
+  assert.equal(shares.list("board00001")[0].revokedAt, undefined);
+  // and it stays on after a restart
+  assert.equal(open().resolve(a.token).status, "ok");
+  assert.equal(shares.restore("board00001", "nope"), false);
+
+  shares.revoke("board00001", a.token);
+  clock.t += 10 * DAY;
+  assert.equal(shares.restore("board00001", a.token), false);
+  assert.equal(shares.resolve(a.token).status, "revoked");
+  // a turned-off link that has expired isn't listed anymore
+  assert.deepEqual(shares.list("board00001"), []);
+});
+
+test("removing an expired link takes it off the list", () => {
+  const { clock, open } = setup();
+  const shares = open();
+  const a = shares.create("board00001", 1);
+  clock.t += DAY;
+  assert.equal(shares.list("board00001")[0].expired, true);
+  shares.revoke("board00001", a.token);
+  assert.deepEqual(shares.list("board00001"), []);
 });
 
 test("unknown and malformed tokens are just unknown", () => {
