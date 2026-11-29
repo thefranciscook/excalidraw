@@ -70,6 +70,8 @@ The **Share** button at the top right of a board (or "Share board" in the menu, 
 
 Either way, the link doesn't open any other board or image.
 
+Web addresses written in a board's texts (`https://…`, `http://…` or `www.…`) show as blue, underlined links, wherever the text came from. With a view link a click or tap opens one. On a board you can edit (yours, or through an edit link) a click still selects the text, so a link opens with Ctrl+click (⌘+click on a Mac), or from the menu you get by right-clicking it or, on a phone, pressing on it: **Open link**, **Copy link**. Hovering a link shows its address.
+
 - **Links can't be guessed.** The token is 24 random bytes (192 bits), unrelated to the board's id or name. The person never learns the board's id. Images are only served if they're on that board.
 - **Links expire**: view links after 30 days and edit links after 7, unless you pick 1 day, 7 days, 30 days, 90 days or 1 year when you make one. You can turn a link off early in the same dialog. A turned-off link stays in the dialog, under **Turned off**, until it would have expired, and **Turn back on** makes the same link work again. A board can have several links, each with its own expiry. Links with the same name show the start of their token, so you can tell which one someone has.
 - **A link can have a name**, who it's for. Make one edit link per person: you can then turn off just theirs, and their name is on their changes.

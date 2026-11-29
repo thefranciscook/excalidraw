@@ -1,3 +1,5 @@
+import { getTextLinks } from "./textLinks";
+
 import type { ExcalidrawTextElement, TextStyle, TextStyleRange } from "./types";
 
 /**
@@ -396,6 +398,8 @@ export const remapTextStyles = (
 
 export type StyledRun = TextStyleFlags & {
   text: string;
+  /** the address, when the run is (part of) a web address (see textLinks.ts) */
+  link?: string;
 };
 
 /** runs of each line of `element.text` (the wrapped text) */
@@ -452,33 +456,43 @@ const styledLinesCache = new WeakMap<
 >();
 
 /**
- * Splits `element.text` into lines of styled runs. Returns `null` when the
- * element has no formatting (render as plain text).
+ * Splits `element.text` into lines of styled runs, web addresses included.
+ * Returns `null` when the element has neither formatting nor addresses
+ * (render as plain text).
  */
 export const getStyledLines = (
-  element: ExcalidrawTextElement,
+  element: Pick<ExcalidrawTextElement, "text" | "originalText" | "textStyles">,
 ): StyledLines | null => {
-  if (!element.textStyles?.length) {
+  const links = getTextLinks(element);
+  if (!element.textStyles?.length && !links.length) {
     return null;
   }
 
-  const cached = styledLinesCache.get(element);
+  const cached = styledLinesCache.get(element as ExcalidrawTextElement);
   if (cached !== undefined) {
     return cached;
   }
 
   const { text, originalText } = element;
   const mask = toMask(element.textStyles, originalText.length);
+  // which link each character is part of, or -1
+  const linkAt = new Int32Array(originalText.length).fill(-1);
+  links.forEach((link, index) => linkAt.fill(index, link.start, link.end));
   const map = mapWrappedTextToOriginal(text, originalText);
 
   const lines: StyledLines = [];
   let runs: StyledRun[] = [];
   let runText = "";
   let runMask = -1;
+  let runLink = -1;
 
   const flush = () => {
     if (runText) {
-      runs.push({ text: runText, ...maskToFlags(runMask) });
+      runs.push({
+        text: runText,
+        ...maskToFlags(runMask),
+        ...(runLink !== -1 ? { link: links[runLink].url } : null),
+      });
     }
     runText = "";
   };
@@ -491,14 +505,18 @@ export const getStyledLines = (
       lines.push(runs);
       runs = [];
       runMask = -1;
+      runLink = -1;
       continue;
     }
 
     const charMask = map[i] === -1 ? 0 : mask[map[i]];
+    // a soft line break's hanging indent isn't part of the address
+    const charLink = map[i] === -1 ? -1 : linkAt[map[i]];
 
-    if (charMask !== runMask) {
+    if (charMask !== runMask || charLink !== runLink) {
       flush();
       runMask = charMask;
+      runLink = charLink;
     }
 
     runText += char;
@@ -507,7 +525,7 @@ export const getStyledLines = (
   flush();
   lines.push(runs);
 
-  styledLinesCache.set(element, lines);
+  styledLinesCache.set(element as ExcalidrawTextElement, lines);
 
   return lines;
 };
@@ -533,7 +551,7 @@ export const getStyledRuns = (
 
 /** whether a line has any formatting (otherwise render it as plain text) */
 export const isStyledLine = (runs: readonly StyledRun[]) =>
-  runs.some((run) => run.bold || run.italic || run.underline);
+  runs.some((run) => run.bold || run.italic || run.underline || run.link);
 
 /** underline position (below the alphabetic baseline) & thickness */
 export const getUnderlineMetrics = (fontSize: number) => ({

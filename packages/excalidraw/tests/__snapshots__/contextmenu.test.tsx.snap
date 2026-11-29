@@ -24,6 +24,70 @@ exports[`contextMenu element > right-clicking on a group should select whole gro
   },
   "contextMenu": {
     "items": [
+      {
+        "icon": <svg
+          aria-hidden="true"
+          className=""
+          fill="none"
+          focusable="false"
+          role="img"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          viewBox="0 0 20 20"
+        >
+          <path
+            d="M9.167 5.833H5.833c-1.254 0-2.5 1.282-2.5 2.5v5.834c0 1.283 1.252 2.5 2.5 2.5h5.834c1.251 0 2.5-1.25 2.5-2.5v-3.334M8.333 11.667l8.334-8.334M12.5 3.333h4.167V7.5"
+            strokeWidth="1.25"
+          />
+        </svg>,
+        "label": "labels.link.open",
+        "name": "openTextLink",
+        "perform": [Function],
+        "predicate": [Function],
+        "trackEvent": {
+          "action": "open-text-link",
+          "category": "hyperlink",
+        },
+        "viewMode": true,
+      },
+      {
+        "icon": <svg
+          aria-hidden="true"
+          className=""
+          fill="none"
+          focusable="false"
+          role="img"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth={2}
+          viewBox="0 0 24 24"
+        >
+          <React.Fragment>
+            <path
+              d="M0 0h24v24H0z"
+              fill="none"
+              stroke="none"
+            />
+            <path
+              d="M8 8m0 2a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2z"
+            />
+            <path
+              d="M16 8v-2a2 2 0 0 0 -2 -2h-8a2 2 0 0 0 -2 2v8a2 2 0 0 0 2 2h2"
+            />
+          </React.Fragment>
+        </svg>,
+        "label": "labels.link.copy",
+        "name": "copyTextLink",
+        "perform": [Function],
+        "predicate": [Function],
+        "trackEvent": {
+          "action": "copy-text-link",
+          "category": "hyperlink",
+        },
+        "viewMode": true,
+      },
       "separator",
       {
         "icon": <svg
@@ -4883,6 +4947,70 @@ exports[`contextMenu element > shows 'Group selection' in context menu for multi
   },
   "contextMenu": {
     "items": [
+      {
+        "icon": <svg
+          aria-hidden="true"
+          className=""
+          fill="none"
+          focusable="false"
+          role="img"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          viewBox="0 0 20 20"
+        >
+          <path
+            d="M9.167 5.833H5.833c-1.254 0-2.5 1.282-2.5 2.5v5.834c0 1.283 1.252 2.5 2.5 2.5h5.834c1.251 0 2.5-1.25 2.5-2.5v-3.334M8.333 11.667l8.334-8.334M12.5 3.333h4.167V7.5"
+            strokeWidth="1.25"
+          />
+        </svg>,
+        "label": "labels.link.open",
+        "name": "openTextLink",
+        "perform": [Function],
+        "predicate": [Function],
+        "trackEvent": {
+          "action": "open-text-link",
+          "category": "hyperlink",
+        },
+        "viewMode": true,
+      },
+      {
+        "icon": <svg
+          aria-hidden="true"
+          className=""
+          fill="none"
+          focusable="false"
+          role="img"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth={2}
+          viewBox="0 0 24 24"
+        >
+          <React.Fragment>
+            <path
+              d="M0 0h24v24H0z"
+              fill="none"
+              stroke="none"
+            />
+            <path
+              d="M8 8m0 2a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2z"
+            />
+            <path
+              d="M16 8v-2a2 2 0 0 0 -2 -2h-8a2 2 0 0 0 -2 2v8a2 2 0 0 0 2 2h2"
+            />
+          </React.Fragment>
+        </svg>,
+        "label": "labels.link.copy",
+        "name": "copyTextLink",
+        "perform": [Function],
+        "predicate": [Function],
+        "trackEvent": {
+          "action": "copy-text-link",
+          "category": "hyperlink",
+        },
+        "viewMode": true,
+      },
       "separator",
       {
         "icon": <svg
@@ -6118,6 +6246,70 @@ exports[`contextMenu element > shows 'Ungroup selection' in context menu for gro
   },
   "contextMenu": {
     "items": [
+      {
+        "icon": <svg
+          aria-hidden="true"
+          className=""
+          fill="none"
+          focusable="false"
+          role="img"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          viewBox="0 0 20 20"
+        >
+          <path
+            d="M9.167 5.833H5.833c-1.254 0-2.5 1.282-2.5 2.5v5.834c0 1.283 1.252 2.5 2.5 2.5h5.834c1.251 0 2.5-1.25 2.5-2.5v-3.334M8.333 11.667l8.334-8.334M12.5 3.333h4.167V7.5"
+            strokeWidth="1.25"
+          />
+        </svg>,
+        "label": "labels.link.open",
+        "name": "openTextLink",
+        "perform": [Function],
+        "predicate": [Function],
+        "trackEvent": {
+          "action": "open-text-link",
+          "category": "hyperlink",
+        },
+        "viewMode": true,
+      },
+      {
+        "icon": <svg
+          aria-hidden="true"
+          className=""
+          fill="none"
+          focusable="false"
+          role="img"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth={2}
+          viewBox="0 0 24 24"
+        >
+          <React.Fragment>
+            <path
+              d="M0 0h24v24H0z"
+              fill="none"
+              stroke="none"
+            />
+            <path
+              d="M8 8m0 2a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2z"
+            />
+            <path
+              d="M16 8v-2a2 2 0 0 0 -2 -2h-8a2 2 0 0 0 -2 2v8a2 2 0 0 0 2 2h2"
+            />
+          </React.Fragment>
+        </svg>,
+        "label": "labels.link.copy",
+        "name": "copyTextLink",
+        "perform": [Function],
+        "predicate": [Function],
+        "trackEvent": {
+          "action": "copy-text-link",
+          "category": "hyperlink",
+        },
+        "viewMode": true,
+      },
       "separator",
       {
         "icon": <svg
@@ -8107,6 +8299,70 @@ exports[`contextMenu element > shows context menu for element > [end of test] ap
   },
   "contextMenu": {
     "items": [
+      {
+        "icon": <svg
+          aria-hidden="true"
+          className=""
+          fill="none"
+          focusable="false"
+          role="img"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          viewBox="0 0 20 20"
+        >
+          <path
+            d="M9.167 5.833H5.833c-1.254 0-2.5 1.282-2.5 2.5v5.834c0 1.283 1.252 2.5 2.5 2.5h5.834c1.251 0 2.5-1.25 2.5-2.5v-3.334M8.333 11.667l8.334-8.334M12.5 3.333h4.167V7.5"
+            strokeWidth="1.25"
+          />
+        </svg>,
+        "label": "labels.link.open",
+        "name": "openTextLink",
+        "perform": [Function],
+        "predicate": [Function],
+        "trackEvent": {
+          "action": "open-text-link",
+          "category": "hyperlink",
+        },
+        "viewMode": true,
+      },
+      {
+        "icon": <svg
+          aria-hidden="true"
+          className=""
+          fill="none"
+          focusable="false"
+          role="img"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth={2}
+          viewBox="0 0 24 24"
+        >
+          <React.Fragment>
+            <path
+              d="M0 0h24v24H0z"
+              fill="none"
+              stroke="none"
+            />
+            <path
+              d="M8 8m0 2a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2z"
+            />
+            <path
+              d="M16 8v-2a2 2 0 0 0 -2 -2h-8a2 2 0 0 0 -2 2v8a2 2 0 0 0 2 2h2"
+            />
+          </React.Fragment>
+        </svg>,
+        "label": "labels.link.copy",
+        "name": "copyTextLink",
+        "perform": [Function],
+        "predicate": [Function],
+        "trackEvent": {
+          "action": "copy-text-link",
+          "category": "hyperlink",
+        },
+        "viewMode": true,
+      },
       "separator",
       {
         "icon": <svg
@@ -9112,6 +9368,70 @@ exports[`contextMenu element > shows context menu for element > [end of test] ap
   },
   "contextMenu": {
     "items": [
+      {
+        "icon": <svg
+          aria-hidden="true"
+          className=""
+          fill="none"
+          focusable="false"
+          role="img"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          viewBox="0 0 20 20"
+        >
+          <path
+            d="M9.167 5.833H5.833c-1.254 0-2.5 1.282-2.5 2.5v5.834c0 1.283 1.252 2.5 2.5 2.5h5.834c1.251 0 2.5-1.25 2.5-2.5v-3.334M8.333 11.667l8.334-8.334M12.5 3.333h4.167V7.5"
+            strokeWidth="1.25"
+          />
+        </svg>,
+        "label": "labels.link.open",
+        "name": "openTextLink",
+        "perform": [Function],
+        "predicate": [Function],
+        "trackEvent": {
+          "action": "open-text-link",
+          "category": "hyperlink",
+        },
+        "viewMode": true,
+      },
+      {
+        "icon": <svg
+          aria-hidden="true"
+          className=""
+          fill="none"
+          focusable="false"
+          role="img"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth={2}
+          viewBox="0 0 24 24"
+        >
+          <React.Fragment>
+            <path
+              d="M0 0h24v24H0z"
+              fill="none"
+              stroke="none"
+            />
+            <path
+              d="M8 8m0 2a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2z"
+            />
+            <path
+              d="M16 8v-2a2 2 0 0 0 -2 -2h-8a2 2 0 0 0 -2 2v8a2 2 0 0 0 2 2h2"
+            />
+          </React.Fragment>
+        </svg>,
+        "label": "labels.link.copy",
+        "name": "copyTextLink",
+        "perform": [Function],
+        "predicate": [Function],
+        "trackEvent": {
+          "action": "copy-text-link",
+          "category": "hyperlink",
+        },
+        "viewMode": true,
+      },
       "separator",
       {
         "icon": <svg

@@ -157,7 +157,10 @@
       "labelEmbed": "Link & embed",
       "empty": "No link is set",
       "hint": "Type or paste your link here",
-      "goToElement": "Go to target element"
+      "goToElement": "Go to target element",
+      "open": "Open link",
+      "copy": "Copy link",
+      "clickToOpen": "{{shortcut}}+click to open"
     },
     "lineEditor": {
       "edit": "Edit line",

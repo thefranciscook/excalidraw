@@ -141,6 +141,8 @@ export type ActionName =
   | "elementStats"
   | "searchMenu"
   | "copyElementLink"
+  | "openTextLink"
+  | "copyTextLink"
   | "linkToElement"
   | "cropEditor"
   | "wrapSelectionInFrame"

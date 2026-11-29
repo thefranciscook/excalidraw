@@ -21,6 +21,7 @@ import { hashString } from "@excalidraw/element";
 import { getUncroppedWidthAndHeight } from "@excalidraw/element";
 import {
   BOLD_STROKE_RATIO,
+  TEXT_LINK_COLOR,
   getStyledLines,
   isStyledLine,
 } from "@excalidraw/element";
@@ -871,6 +872,14 @@ const renderElementToSvg = (
           element.strokeColor,
           renderConfig.theme === THEME.DARK,
         );
+        const linkColor = applyDarkModeFilter(
+          TEXT_LINK_COLOR,
+          renderConfig.theme === THEME.DARK,
+        );
+        // a bound text is drawn inside its container's link, if it has one
+        const containerLink = element.containerId
+          ? elementsMap.get(element.containerId)?.link
+          : null;
         // formatted runs (bidi text is exported as a whole, unformatted)
         const styledLines =
           direction === "rtl" ? null : getStyledLines(element);
@@ -884,9 +893,12 @@ const renderElementToSvg = (
                 "tspan",
               );
               tspan.textContent = run.text;
+              if (run.link) {
+                tspan.setAttribute("fill", linkColor);
+              }
               if (run.bold) {
                 // keeps the glyph advances, as on canvas (see textStyles.ts)
-                tspan.setAttribute("stroke", textColor);
+                tspan.setAttribute("stroke", run.link ? linkColor : textColor);
                 tspan.setAttribute(
                   "stroke-width",
                   `${element.fontSize * BOLD_STROKE_RATIO}`,
@@ -897,10 +909,23 @@ const renderElementToSvg = (
               if (run.italic) {
                 tspan.setAttribute("font-style", "italic");
               }
-              if (run.underline) {
+              if (run.underline || run.link) {
                 tspan.setAttribute("text-decoration", "underline");
               }
-              text.appendChild(tspan);
+              // a link of its own, unless the whole element is one already
+              if (run.link && !element.link && !containerLink) {
+                const anchor = svgRoot.ownerDocument.createElementNS(
+                  SVG_NS,
+                  "a",
+                );
+                anchor.setAttribute("href", normalizeLink(run.link));
+                anchor.setAttribute("target", "_blank");
+                anchor.setAttribute("rel", "noopener noreferrer");
+                anchor.appendChild(tspan);
+                text.appendChild(anchor);
+              } else {
+                text.appendChild(tspan);
+              }
             }
           } else {
             text.textContent = lines[i];

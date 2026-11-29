@@ -58,6 +58,7 @@ import {
   getBoundTextMaxHeight,
   getBoundTextMaxWidth,
 } from "./textElement";
+import { TEXT_LINK_COLOR } from "./textLinks";
 import { getLineHeightInPx } from "./textMeasurements";
 import {
   BOLD_STROKE_RATIO,
@@ -740,6 +741,10 @@ const drawElementOnCanvas = (
                 element,
                 horizontalOffset,
                 index * lineHeightPx + verticalOffset,
+                applyDarkModeFilter(
+                  TEXT_LINK_COLOR,
+                  renderConfig.theme === THEME.DARK,
+                ),
               );
               continue;
             }
@@ -764,6 +769,7 @@ const drawElementOnCanvas = (
  * Draws a line of formatted runs, positioned as `fillText` would position
  * the whole line with the element's alignment. All formatting keeps glyph
  * advances, so the runs sit exactly where the plain line's glyphs would.
+ * Web addresses are drawn in `linkColor`, underlined.
  */
 const drawStyledTextLine = (
   context: CanvasRenderingContext2D,
@@ -771,8 +777,10 @@ const drawStyledTextLine = (
   element: ExcalidrawTextElement,
   alignOffset: number,
   y: number,
+  linkColor: string,
 ) => {
   const font = context.font;
+  const textColor = context.fillStyle;
   const lineText = runs.map((run) => run.text).join("");
   const lineWidth = context.measureText(lineText).width;
   const startX =
@@ -797,7 +805,10 @@ const drawStyledTextLine = (
     const x = startX + (prefix ? context.measureText(prefix).width : 0);
     const nextPrefix = prefix + run.text;
 
-    if (run.underline) {
+    context.fillStyle = run.link ? linkColor : textColor;
+    context.strokeStyle = context.fillStyle;
+
+    if (run.underline || run.link) {
       const endX = startX + context.measureText(nextPrefix).width;
       context.fillRect(x, y + underlineOffset, endX - x, underlineThickness);
     }

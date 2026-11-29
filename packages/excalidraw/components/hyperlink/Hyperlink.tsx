@@ -447,6 +447,57 @@ export const showHyperlinkTooltip = (
   elementsMap: ElementsMap,
   ownerDocument: Document,
   owner: HyperlinkTooltipOwner,
+) =>
+  scheduleHyperlinkTooltip(ownerDocument, owner, () =>
+    renderTooltip(element, appState, elementsMap, ownerDocument, owner),
+  );
+
+/**
+ * The tooltip for a web address in a text (see textLinks.ts), above the
+ * pointer: the address, and `hint` (how to open it) below it.
+ */
+export const showTextLinkTooltip = (
+  url: string,
+  hint: string | null,
+  pointer: { clientX: number; clientY: number },
+  ownerDocument: Document,
+  owner: HyperlinkTooltipOwner,
+) =>
+  scheduleHyperlinkTooltip(ownerDocument, owner, () => {
+    HYPERLINK_TOOLTIP_TIMEOUT_ID = null;
+    if (HYPERLINK_TOOLTIP_OWNER !== owner) {
+      return;
+    }
+    const tooltipDiv = getTooltipDiv(ownerDocument);
+    tooltipDiv.classList.add(TOOLTIP_VISIBLE_CLASS);
+    tooltipDiv.style.maxWidth = "20rem";
+    tooltipDiv.textContent = isElementLink(url)
+      ? t("labels.link.goToElement")
+      : url;
+    if (hint) {
+      const hintDiv = ownerDocument.createElement("div");
+      hintDiv.style.opacity = "0.7";
+      hintDiv.textContent = hint;
+      tooltipDiv.appendChild(hintDiv);
+    }
+    updateTooltipPosition(
+      tooltipDiv,
+      {
+        left: pointer.clientX,
+        top: pointer.clientY - 12,
+        width: 1,
+        height: 24,
+      },
+      "top",
+    );
+    IS_HYPERLINK_TOOLTIP_VISIBLE = true;
+  });
+
+/** shows a tooltip after HYPERLINK_TOOLTIP_DELAY, by calling `render` */
+const scheduleHyperlinkTooltip = (
+  ownerDocument: Document,
+  owner: HyperlinkTooltipOwner,
+  render: () => void,
 ) => {
   const ownerWindow = getTargetWindow(ownerDocument);
   if (!ownerWindow) {
@@ -469,7 +520,7 @@ export const showHyperlinkTooltip = (
   HYPERLINK_TOOLTIP_OWNER_WINDOW = ownerWindow;
   registerTooltipWindowCleanup(ownerWindow);
   HYPERLINK_TOOLTIP_TIMEOUT_ID = ownerWindow.setTimeout(
-    () => renderTooltip(element, appState, elementsMap, ownerDocument, owner),
+    render,
     HYPERLINK_TOOLTIP_DELAY,
   );
 };

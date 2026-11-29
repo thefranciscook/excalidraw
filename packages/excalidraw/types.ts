@@ -1264,6 +1264,8 @@ export type AppClassProperties = {
   toolDrag: App["toolDrag"];
   activeResizeHandle: App["activeResizeHandle"];
   selectionTool: App["selectionTool"];
+  contextMenuTextLink: App["contextMenuTextLink"];
+  openLink: App["openLink"];
   wrap: App["wrap"];
   modifiers: App["modifiers"];
   isToolLocked: App["isToolLocked"];

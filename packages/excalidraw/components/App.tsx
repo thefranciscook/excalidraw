@@ -216,6 +216,7 @@ import {
   isEligibleFrameChildType,
   getBindingStrategyForDraggingBindingElementEndpoints,
   isNonDeletedElement,
+  getTextLinkAtPoint,
 } from "@excalidraw/element";
 
 import type { GlobalPoint, LocalPoint } from "@excalidraw/math";
@@ -244,6 +245,7 @@ import type {
   SceneElementsMap,
   NonDeletedSceneElementsMap,
   ExcalidrawBindableElement,
+  ExcalidrawTextElement,
 } from "@excalidraw/element/types";
 
 import type {
@@ -290,6 +292,10 @@ import {
 import { actionWrapTextInContainer } from "../actions/actionBoundText";
 import { actionPaste } from "../actions/actionClipboard";
 import { actionCopyElementLink } from "../actions/actionElementLink";
+import {
+  actionCopyTextLink,
+  actionOpenTextLink,
+} from "../actions/actionTextLink";
 import { actionUnlockAllElements } from "../actions/actionElementLock";
 import {
   actionRemoveAllElementsFromFrame,
@@ -344,6 +350,7 @@ import {
 import { fileOpen } from "../data/filesystem";
 import {
   showHyperlinkTooltip,
+  showTextLinkTooltip,
   hideHyperlinkToolip,
   Hyperlink,
 } from "../components/hyperlink/Hyperlink";
@@ -714,6 +721,10 @@ class App extends React.Component<AppProps, AppState> {
   bindModeHandler: ReturnType<typeof setTimeout> | null = null;
 
   hitLinkElement?: NonDeletedExcalidrawElement;
+  /** the web address in a text under the pointer (see textLinks.ts) */
+  hitTextLink?: { element: NonDeleted<ExcalidrawTextElement>; url: string };
+  /** the web address in a text the context menu was opened on */
+  contextMenuTextLink: string | null = null;
   lastPointerDownEvent: React.PointerEvent<HTMLElement> | null = null;
   /**
    * the handle of the resize in progress while `state.isResizing` — for UI
@@ -3445,6 +3456,7 @@ class App extends React.Component<AppProps, AppState> {
     if (this.isLinksEnabled(prevProps) !== this.isLinksEnabled()) {
       if (!this.isLinksEnabled()) {
         this.hitLinkElement = undefined;
+        this.hitTextLink = undefined;
         hideHyperlinkToolip(this.host.hyperlinkTooltipOwner);
         this.cursor.reset();
       }
@@ -6523,6 +6535,113 @@ class App extends React.Component<AppProps, AppState> {
     }
   };
 
+  /**
+   * The web address drawn at the position in a text (see textLinks.ts), in
+   * the topmost text there that isn't under `hitElementMightBeLocked`.
+   */
+  getTextLinkAtPosition = (
+    scenePointer: Readonly<{ x: number; y: number }>,
+    hitElementMightBeLocked: NonDeletedExcalidrawElement | null,
+  ):
+    | { element: NonDeleted<ExcalidrawTextElement>; url: string }
+    | undefined => {
+    const elements = this.scene.getNonDeletedElements();
+    const point = pointFrom<GlobalPoint>(scenePointer.x, scenePointer.y);
+
+    for (let index = elements.length - 1; index >= 0; index--) {
+      const element = elements[index];
+      if (
+        isTextElement(element) &&
+        element.id !== this.state.editingTextElement?.id
+      ) {
+        const url = getTextLinkAtPoint(element, point);
+        if (url) {
+          return { element, url };
+        }
+      }
+      // what's below the element under the pointer is hidden by it
+      if (element.id === hitElementMightBeLocked?.id) {
+        return undefined;
+      }
+    }
+  };
+
+  /**
+   * Whether a click opens the links in texts: when the board can't be
+   * edited here. Otherwise it takes Ctrl/Cmd+click, so that clicking a text
+   * still selects it.
+   */
+  private textLinksOpenOnClick = () =>
+    this.state.viewModeEnabled || !this.isInteractionEnabled();
+
+  private opensTextLink = (event: { ctrlKey: boolean; metaKey: boolean }) =>
+    this.textLinksOpenOnClick() || event[KEYS.CTRL_OR_CMD];
+
+  /** opens a link of `element` (its own, or one in its text) */
+  public openLink = (
+    url: string,
+    element: NonDeletedExcalidrawElement,
+    event: React.PointerEvent<HTMLCanvasElement> | null,
+  ) => {
+    hideHyperlinkToolip(this.host.hyperlinkTooltipOwner);
+    url = normalizeLink(url);
+    if (!url) {
+      return;
+    }
+    let customEvent;
+    if (this.props.onLinkOpen) {
+      customEvent = wrapEvent(
+        EVENT.EXCALIDRAW_LINK,
+        // (opened from the context menu: no pointer event)
+        event?.nativeEvent ?? new this.ownerWindow.MouseEvent("click"),
+      );
+      this.props.onLinkOpen({ ...element, link: url }, customEvent);
+    }
+    if (!customEvent?.defaultPrevented) {
+      const target = isLocalLink(url) ? "_self" : "_blank";
+      const newWindow = this.ownerWindow.open(undefined, target);
+      // https://mathiasbynens.github.io/rel-noopener/
+      if (newWindow) {
+        newWindow.opener = null;
+        newWindow.location = url;
+      }
+    }
+  };
+
+  /** opens the text link the pointer went down and up on, without dragging */
+  private handleTextLinkClick = (
+    event: React.PointerEvent<HTMLCanvasElement>,
+  ) => {
+    const hit = this.hitTextLink;
+    if (!hit || !this.lastPointerDownEvent || !this.lastPointerUpEvent) {
+      return;
+    }
+    const draggedDistance = pointDistance(
+      pointFrom(
+        this.lastPointerDownEvent.clientX,
+        this.lastPointerDownEvent.clientY,
+      ),
+      pointFrom(
+        this.lastPointerUpEvent.clientX,
+        this.lastPointerUpEvent.clientY,
+      ),
+    );
+    if (draggedDistance > DRAGGING_THRESHOLD) {
+      return;
+    }
+    const down = viewportCoordsToSceneCoords(
+      this.lastPointerDownEvent,
+      this.state,
+    );
+    const up = viewportCoordsToSceneCoords(this.lastPointerUpEvent, this.state);
+    if (
+      getTextLinkAtPoint(hit.element, pointFrom(down.x, down.y)) === hit.url &&
+      getTextLinkAtPoint(hit.element, pointFrom(up.x, up.y)) === hit.url
+    ) {
+      this.openLink(hit.url, hit.element, event);
+    }
+  };
+
   private handleElementLinkClick = (
     event: React.PointerEvent<HTMLCanvasElement>,
   ) => {
@@ -6562,41 +6681,23 @@ class App extends React.Component<AppProps, AppState> {
       pointFrom(lastPointerUpCoords.x, lastPointerUpCoords.y),
       this.editorInterface.formFactor === "phone",
     );
-    if (lastPointerDownHittingLinkIcon && lastPointerUpHittingLinkIcon) {
-      hideHyperlinkToolip(this.host.hyperlinkTooltipOwner);
-      let url = this.hitLinkElement.link;
-      if (url) {
-        url = normalizeLink(url);
-        let customEvent;
-        if (this.props.onLinkOpen) {
-          customEvent = wrapEvent(EVENT.EXCALIDRAW_LINK, event.nativeEvent);
-          this.props.onLinkOpen(
-            {
-              ...this.hitLinkElement,
-              link: url,
-            },
-            customEvent,
-          );
-        }
-        if (!customEvent?.defaultPrevented) {
-          const target = isLocalLink(url) ? "_self" : "_blank";
-          const newWindow = this.ownerWindow.open(undefined, target);
-          // https://mathiasbynens.github.io/rel-noopener/
-          if (newWindow) {
-            newWindow.opener = null;
-            newWindow.location = url;
-          }
-        }
-      }
+    if (
+      lastPointerDownHittingLinkIcon &&
+      lastPointerUpHittingLinkIcon &&
+      this.hitLinkElement.link
+    ) {
+      this.openLink(this.hitLinkElement.link, this.hitLinkElement, event);
     }
   };
 
   /**
    * Applies (or clears) the element-link hover affordances — pointer cursor
-   * and tooltip — based on the current `hitLinkElement`. Returns whether a
-   * link is being hovered.
+   * and tooltip — based on the current `hitLinkElement` and `hitTextLink`.
+   * Returns whether a link that a click would open is being hovered.
    */
-  private applyElementLinkHoverAffordance = (): boolean => {
+  private applyElementLinkHoverAffordance = (
+    event: React.PointerEvent<HTMLCanvasElement>,
+  ): boolean => {
     if (
       this.hitLinkElement &&
       !this.state.selectedElementIds[this.hitLinkElement.id]
@@ -6611,6 +6712,24 @@ class App extends React.Component<AppProps, AppState> {
         this.host.hyperlinkTooltipOwner,
       );
       return true;
+    }
+    if (this.hitTextLink) {
+      showTextLinkTooltip(
+        this.hitTextLink.url,
+        this.textLinksOpenOnClick()
+          ? null
+          : t("labels.link.clickToOpen", {
+              shortcut: getShortcutKey("CtrlOrCmd"),
+            }),
+        event,
+        this.ownerDocument,
+        this.host.hyperlinkTooltipOwner,
+      );
+      if (this.opensTextLink(event)) {
+        this.cursor.set(CURSOR_TYPE.POINTER);
+        return true;
+      }
+      return false;
     }
     hideHyperlinkToolip(this.host.hyperlinkTooltipOwner);
     return false;
@@ -6637,6 +6756,9 @@ class App extends React.Component<AppProps, AppState> {
         scenePointer,
         hitElement,
       );
+      this.hitTextLink = this.hitLinkElement
+        ? undefined
+        : this.getTextLinkAtPosition(scenePointer, hitElement);
     }
 
     if (
@@ -6645,6 +6767,14 @@ class App extends React.Component<AppProps, AppState> {
       !this.state.selectedElementIds[this.hitLinkElement.id]
     ) {
       this.handleElementLinkClick(event);
+      return true;
+    }
+    if (
+      this.hitTextLink &&
+      this.lastPointerDownEvent &&
+      this.opensTextLink(this.lastPointerDownEvent)
+    ) {
+      this.handleTextLinkClick(event);
       return true;
     }
     return false;
@@ -6685,7 +6815,11 @@ class App extends React.Component<AppProps, AppState> {
     this.hitLinkElement = this.isLinksEnabled()
       ? this.getElementLinkAtPosition(scenePointer, hitElementMightBeLocked)
       : undefined;
-    if (!this.applyElementLinkHoverAffordance()) {
+    this.hitTextLink =
+      this.isLinksEnabled() && !this.hitLinkElement
+        ? this.getTextLinkAtPosition(scenePointer, hitElementMightBeLocked)
+        : undefined;
+    if (!this.applyElementLinkHoverAffordance(event)) {
       this.cursor.reset();
     }
   };
@@ -7308,6 +7442,7 @@ class App extends React.Component<AppProps, AppState> {
       hitElement = hitElementMightBeLocked;
     }
 
+    this.hitTextLink = undefined;
     if (
       !this.handleIframeLikeElementHover({
         hitElement,
@@ -7319,9 +7454,15 @@ class App extends React.Component<AppProps, AppState> {
         scenePointer,
         hitElementMightBeLocked,
       );
+      if (!this.hitLinkElement) {
+        this.hitTextLink = this.getTextLinkAtPosition(
+          scenePointer,
+          hitElementMightBeLocked,
+        );
+      }
     }
 
-    if (!this.applyElementLinkHoverAffordance()) {
+    if (!this.applyElementLinkHoverAffordance(event)) {
       if (isLaserTool) {
         return;
       }
@@ -11130,6 +11271,8 @@ class App extends React.Component<AppProps, AppState> {
       preferSelected: true,
       includeLockedElements: true,
     });
+    this.contextMenuTextLink =
+      this.getTextLinkAtPosition({ x, y }, element)?.url ?? null;
 
     const selectedElements = this.scene.getSelectedElements(this.state);
     const isHittingCommonBoundBox =
@@ -11336,8 +11479,15 @@ class App extends React.Component<AppProps, AppState> {
 
     options.push(copyText);
 
+    // a web address in a text, under the pointer
+    const textLinkActions: ContextMenuItems = [
+      actionOpenTextLink,
+      actionCopyTextLink,
+      CONTEXT_MENU_SEPARATOR,
+    ];
+
     if (this.state.viewModeEnabled) {
-      return [actionCopy, ...options];
+      return [...textLinkActions, actionCopy, ...options];
     }
 
     const zIndexActions: ContextMenuItems =
@@ -11352,7 +11502,7 @@ class App extends React.Component<AppProps, AppState> {
         : [];
 
     return [
-      CONTEXT_MENU_SEPARATOR,
+      ...textLinkActions,
       actionCut,
       actionCopy,
       actionPaste,

@@ -285,6 +285,18 @@ export class AppSelectionTool {
           return true;
         }
 
+        // Ctrl/Cmd+click on a web address in a text opens it on pointerup,
+        // rather than selecting the text
+        this.app.hitTextLink = event[KEYS.CTRL_OR_CMD]
+          ? this.app.getTextLinkAtPosition(
+              pointerDownState.origin,
+              hitElementMightBeLocked,
+            )
+          : undefined;
+        if (this.app.hitTextLink) {
+          return true;
+        }
+
         if (
           this.app.state.croppingElementId &&
           pointerDownState.hit.element?.id !== this.app.state.croppingElementId
