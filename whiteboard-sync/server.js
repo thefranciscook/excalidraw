@@ -24,7 +24,8 @@
 //
 // Opening them is public (Caddy lets /s/* and /api/shared/* past its login):
 //
-//   GET    /s/:token                      the shared board's page (render/view.html)
+//   GET    /s/:token                      the shared board's page (render/view.html);
+//                                         ?element=<frame id> opens it at that frame
 //   GET    /api/shared/:token             {name, role, elements, appState, rev, expiresAt}; deleted elements
 //                                         left out. An edit link also gets {label, deleted, images}.
 //                                         410 {status: "expired"|"revoked"|"missing", contact} when it's over

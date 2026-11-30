@@ -11,6 +11,10 @@
 // way. Images added here are uploaded before the elements showing them are
 // saved. Nothing is kept in this browser.
 //
+// With ?element=<frame id> (the share dialog's "Links open at"), the page
+// opens zoomed to that frame; Excalidraw does that for element links when the
+// scene loads.
+//
 // When the link has expired or was turned off, the page says so and who to
 // ask for a new one (SHARE_CONTACT on the server).
 import {

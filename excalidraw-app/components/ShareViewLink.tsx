@@ -1,3 +1,5 @@
+import { ELEMENT_LINK_KEY } from "@excalidraw/common";
+import { getFrameLikeTitle, isFrameLikeElement } from "@excalidraw/element";
 import { copyTextToSystemClipboard } from "@excalidraw/excalidraw/clipboard";
 import { Dialog } from "@excalidraw/excalidraw/components/Dialog";
 import { FilledButton } from "@excalidraw/excalidraw/components/FilledButton";
@@ -6,12 +8,19 @@ import { copyIcon, share } from "@excalidraw/excalidraw/components/icons";
 import { useCopyStatus } from "@excalidraw/excalidraw/hooks/useCopiedIndicator";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+
 import "./ShareViewLink.scss";
 
 // Links to a board on the self-hosted board server (whiteboard-sync/shares.js).
 // Anyone with a link can look at the board; with an edit link they can also
 // change it, together with you. A link stops working when it expires or is
 // turned off.
+//
+// A link can open at one of the board's frames: that's `?element=<frame id>`
+// on the link, which the shared page moves the view to. It's only where the
+// board opens, so any link can be copied for any frame; people with it can
+// still see the whole board.
 
 type Role = "view" | "edit";
 
@@ -46,7 +55,47 @@ const EXPIRY_CHOICES = [
 export const getBoardId = () =>
   window.location.pathname.match(/^\/b\/([a-z0-9]{10})\/?$/)?.[1] ?? null;
 
-const shareUrl = (token: string) => `${window.location.origin}/s/${token}`;
+const shareUrl = (token: string, frameId: string | null = null) => {
+  const url = new URL(`/s/${token}`, window.location.origin);
+  if (frameId) {
+    url.searchParams.set(ELEMENT_LINK_KEY, frameId);
+  }
+  return url.toString();
+};
+
+type Frame = { id: string; name: string };
+
+/**
+ * The board's frames, in the order they're on the board, and the one to
+ * start with: the selected frame, or the frame of what's selected. Frames
+ * with the same name are numbered, so they can be told apart.
+ */
+const getFrames = (excalidrawAPI: ExcalidrawImperativeAPI | null) => {
+  if (!excalidrawAPI) {
+    return { frames: [], selected: null };
+  }
+  const elements = excalidrawAPI.getSceneElements();
+  const seen = new Map<string, number>();
+  const frames: Frame[] = elements.filter(isFrameLikeElement).map((frame) => {
+    const title = getFrameLikeTitle(frame).trim() || "Frame";
+    const n = (seen.get(title) ?? 0) + 1;
+    seen.set(title, n);
+    return { id: frame.id, name: n > 1 ? `${title} (${n})` : title };
+  });
+  const { selectedElementIds } = excalidrawAPI.getAppState();
+  const selectedFrameIds = new Set(
+    elements
+      .filter((el) => selectedElementIds[el.id])
+      .map((el) => (isFrameLikeElement(el) ? el.id : el.frameId)),
+  );
+  // only when everything selected is in one frame
+  const [only] = selectedFrameIds;
+  const selected =
+    selectedFrameIds.size === 1 && frames.some((f) => f.id === only)
+      ? only!
+      : null;
+  return { frames, selected };
+};
 
 export const api = async (url: string, opts: RequestInit = {}) => {
   const res = await fetch(url, {
@@ -91,12 +140,19 @@ const CopyLink = ({ url, label }: { url: string; label?: string }) => {
 
 export const ShareViewLinkDialog = ({
   boardId,
+  excalidrawAPI,
   onClose,
 }: {
   boardId: string;
+  excalidrawAPI: ExcalidrawImperativeAPI | null;
   onClose: () => void;
 }) => {
   const base = `/api/boards/${boardId}/shares`;
+  // the board's frames as the dialog opened
+  const [{ frames, selected }] = useState(() => getFrames(excalidrawAPI));
+  // where links open: a frame, or null for the whole board
+  const [frameId, setFrameId] = useState<string | null>(selected);
+  const frameName = frames.find((f) => f.id === frameId)?.name;
   const [list, setList] = useState<ShareList | null>(null);
   const [role, setRole] = useState<Role>("view");
   const [label, setLabel] = useState("");
@@ -180,12 +236,39 @@ export const ShareViewLinkDialog = ({
         together with you. Links are random, so they can't be guessed.
       </p>
 
+      {frames.length > 0 && (
+        <div className="ShareViewLink__frame">
+          <label>
+            Links open at{" "}
+            <select
+              value={frameId ?? ""}
+              onChange={(e) => setFrameId(e.target.value || null)}
+            >
+              <option value="">the whole board</option>
+              <optgroup label="Frames">
+                {frames.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+          </label>
+          {frameId && (
+            <p className="ShareViewLink__note">
+              The links you copy here open zoomed to this frame. People can
+              still move around the whole board.
+            </p>
+          )}
+        </div>
+      )}
+
       {created && (
         <CopyLink
-          url={shareUrl(created)}
-          label={
+          url={shareUrl(created, frameId)}
+          label={`${
             createdShare?.role === "edit" ? "New edit link" : "New view link"
-          }
+          }${frameName ? `, opens at ${frameName}` : ""}`}
         />
       )}
 
@@ -271,9 +354,11 @@ export const ShareViewLinkDialog = ({
               <li key={s.token}>
                 <div className="ShareViewLink__linkMeta">
                   {s.label ? (
-                    <strong title={shareUrl(s.token)}>{s.label}</strong>
+                    <strong title={shareUrl(s.token, frameId)}>
+                      {s.label}
+                    </strong>
                   ) : (
-                    <code title={shareUrl(s.token)}>
+                    <code title={shareUrl(s.token, frameId)}>
                       …/s/{s.token.slice(0, 8)}…
                     </code>
                   )}
@@ -292,7 +377,10 @@ export const ShareViewLinkDialog = ({
                     <button
                       type="button"
                       onClick={() =>
-                        copyTextToSystemClipboard(shareUrl(s.token))
+                        copyTextToSystemClipboard(shareUrl(s.token, frameId))
+                      }
+                      title={
+                        frameName ? `Copy the link to ${frameName}` : undefined
                       }
                     >
                       Copy

@@ -61,6 +61,21 @@
     font: inherit;
   }
 
+  &__frame {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+
+    label {
+      font-weight: 600;
+    }
+
+    select {
+      max-width: 16rem;
+      font-weight: normal;
+    }
+  }
+
   &__role {
     display: flex;
     flex-direction: column;

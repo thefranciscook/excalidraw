@@ -1177,6 +1177,7 @@ const ExcalidrawWrapper = () => {
         {boardId && isShareViewLinkOpen && (
           <ShareViewLinkDialog
             boardId={boardId}
+            excalidrawAPI={excalidrawAPI}
             onClose={() => setIsShareViewLinkOpen(false)}
           />
         )}
