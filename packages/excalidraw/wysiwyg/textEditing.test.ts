@@ -3,6 +3,7 @@ import {
   getBackspaceEdit,
   getDeleteEdit,
   getEnterEdit,
+  getMarkdownStrikethroughEdit,
   getToggleBulletsEdit,
 } from "./textEditing";
 
@@ -128,6 +129,34 @@ describe("text editing", () => {
       expect(
         edit("- |foo", (value, caret) => getAutoBulletEdit(value, caret)),
       ).toBe("• |foo");
+    });
+  });
+
+  describe("markdown strikethrough", () => {
+    const strike = (marked: string) =>
+      edit(
+        marked,
+        (value, caret) =>
+          getMarkdownStrikethroughEdit(value, caret)?.edit ?? null,
+      );
+
+    it("should turn a typed `~~text~~` into the text", () => {
+      expect(strike("• ~~How do we?~~|")).toBe("• How do we?|");
+      expect(strike("a\nb ~~c~~| d")).toBe("a\nb c| d");
+      expect(getMarkdownStrikethroughEdit("x ~~ab~~", 8)?.strike).toEqual({
+        start: 2,
+        end: 4,
+      });
+    });
+
+    it("should leave what isn't markdown strikethrough", () => {
+      expect(strike("~~ a~~|")).toBe(null);
+      expect(strike("~~a ~~|")).toBe(null);
+      expect(strike("~~~~|")).toBe(null);
+      expect(strike("~~~a~~|")).toBe(null);
+      expect(strike("~~a~~|~")).toBe(null);
+      expect(strike("~~a\nb~~|")).toBe(null);
+      expect(strike("a~~|")).toBe(null);
     });
   });
 

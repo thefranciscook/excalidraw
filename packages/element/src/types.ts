@@ -289,7 +289,8 @@ export type ExcalidrawTextElement = _ExcalidrawElementBase &
      * */
     labelPosition?: number | null;
     /**
-     * Bold / italic / underline formatting of parts of the text, as ranges of
+     * Bold / italic / underline / strikethrough formatting of parts of the
+     * text, as ranges of
      * `originalText` offsets (UTF-16 code units). Always normalized: sorted,
      * non-overlapping, non-empty, adjacent identical ranges merged. Absent
      * when the text has no formatting.
@@ -297,7 +298,7 @@ export type ExcalidrawTextElement = _ExcalidrawElementBase &
     textStyles?: readonly TextStyleRange[];
   }>;
 
-export type TextStyle = "bold" | "italic" | "underline";
+export type TextStyle = "bold" | "italic" | "underline" | "strikethrough";
 
 export type TextStyleRange = Readonly<{
   /** inclusive `originalText` offset */
@@ -307,6 +308,7 @@ export type TextStyleRange = Readonly<{
   bold?: true;
   italic?: true;
   underline?: true;
+  strikethrough?: true;
 }>;
 
 export type ExcalidrawBindableElement =

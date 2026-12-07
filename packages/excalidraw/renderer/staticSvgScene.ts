@@ -897,8 +897,12 @@ const renderElementToSvg = (
               if (run.italic) {
                 tspan.setAttribute("font-style", "italic");
               }
-              if (run.underline) {
-                tspan.setAttribute("text-decoration", "underline");
+              const decorations = [
+                run.underline && "underline",
+                run.strikethrough && "line-through",
+              ].filter(Boolean);
+              if (decorations.length) {
+                tspan.setAttribute("text-decoration", decorations.join(" "));
               }
               text.appendChild(tspan);
             }

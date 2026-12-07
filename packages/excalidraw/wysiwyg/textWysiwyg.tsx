@@ -23,7 +23,10 @@ import {
   getTextStyleAt,
   getUnderlineMetrics,
   originalContainerCache,
+  parseMarkdownStrikethrough,
   remapTextStyles,
+  setTextStyle,
+  TEXT_STYLES,
   toggleTextStyle,
   updateBoundElements,
   updateOriginalContainerCache,
@@ -84,6 +87,7 @@ import {
 
 import {
   getAutoBulletEdit,
+  getMarkdownStrikethroughEdit,
   getBackspaceEdit,
   getDeleteEdit,
   getEnterEdit,
@@ -597,7 +601,8 @@ export const textWysiwyg = ({
   editable.value = element.originalText;
 
   // ---------------------------------------------------------------------------
-  // formatting (bold / italic / underline of parts of the text)
+  // formatting (bold / italic / underline / strikethrough of parts of the
+  // text)
   // ---------------------------------------------------------------------------
 
   /** the editor's formatting, the source of truth while editing */
@@ -687,9 +692,9 @@ export const textWysiwyg = ({
       ...getStyledRuns(value, textStyles).map((run) => {
         const span = ownerDocument.createElement("span");
         span.textContent = run.text;
-        span.dataset.textStyle = (["bold", "italic", "underline"] as const)
-          .filter((style) => run[style])
-          .join(" ");
+        span.dataset.textStyle = TEXT_STYLES.filter((style) => run[style]).join(
+          " ",
+        );
         if (run.bold) {
           span.style.setProperty(
             "-webkit-text-stroke",
@@ -700,8 +705,13 @@ export const textWysiwyg = ({
         if (run.italic) {
           span.style.fontStyle = "italic";
         }
-        if (run.underline) {
-          span.style.textDecoration = "underline";
+        if (run.underline || run.strikethrough) {
+          span.style.textDecoration = [
+            run.underline && "underline",
+            run.strikethrough && "line-through",
+          ]
+            .filter(Boolean)
+            .join(" ");
           span.style.setProperty("text-decoration-thickness", `${thickness}px`);
           span.style.setProperty("text-decoration-skip-ink", "none");
         }
@@ -1114,6 +1124,39 @@ export const textWysiwyg = ({
         return;
       }
 
+      // `~~text~~` typed becomes struck-through `text`
+      const strikethroughEdit =
+        event instanceof ownerWindow.InputEvent &&
+        event.inputType === "insertText" &&
+        event.data === "~" &&
+        editable.selectionStart === editable.selectionEnd
+          ? getMarkdownStrikethroughEdit(
+              editable.value,
+              editable.selectionStart,
+            )
+          : null;
+      if (strikethroughEdit) {
+        applyMarkdownStrikethroughEdit(
+          strikethroughEdit.edit,
+          [strikethroughEdit.strike],
+          true,
+        );
+        return;
+      }
+
+      // so is `~~text~~` in pasted text
+      const pasted =
+        event instanceof ownerWindow.InputEvent &&
+        event.inputType === "insertFromPaste" &&
+        selectionBeforeInput &&
+        editable.selectionStart === editable.selectionEnd &&
+        editable.selectionStart >= selectionBeforeInput.start
+          ? {
+              start: selectionBeforeInput.start,
+              end: editable.selectionStart,
+            }
+          : null;
+
       const normalized = normalizeText(editable.value);
       if (editable.value !== normalized) {
         const selectionStart = editable.selectionStart;
@@ -1129,6 +1172,22 @@ export const textWysiwyg = ({
       // once the update, and any scroll it made (see
       // AppText.handleTextWysiwyg), is in the app's state
       queueMicrotask(followCaretFromUnderPanels);
+
+      if (pasted && editable.value === normalized) {
+        const parsed = parseMarkdownStrikethrough(
+          editable.value.slice(pasted.start, pasted.end),
+        );
+        if (parsed.ranges.length) {
+          applyMarkdownStrikethroughEdit(
+            { start: pasted.start, end: pasted.end, text: parsed.text },
+            parsed.ranges.map((range) => ({
+              start: pasted.start + range.start,
+              end: pasted.start + range.end,
+            })),
+            false,
+          );
+        }
+      }
     };
   }
 
@@ -1257,6 +1316,49 @@ export const textWysiwyg = ({
     }
     if (selection) {
       editable.setSelectionRange(selection.start, selection.end);
+    }
+  };
+
+  /**
+   * Removes markdown strikethrough markers (`edit`), then strikes through
+   * `strikes`. Undone in two steps: the formatting first (Ctrl/Cmd+Z, as a
+   * formatting toggle), then the markers (the browser's own undo).
+   *
+   * @param endStrike whether the next characters typed at the caret aren't
+   *  struck through (after the closing marker was typed)
+   */
+  const applyMarkdownStrikethroughEdit = (
+    edit: TextEdit,
+    strikes: readonly { start: number; end: number }[],
+    endStrike: boolean,
+  ) => {
+    applyTextEdit(edit);
+    const value = editable.value;
+    const before = textStyles;
+    let after = textStyles;
+    for (const { start, end } of strikes) {
+      after = setTextStyle(
+        after,
+        start,
+        end,
+        "strikethrough",
+        true,
+        value.length,
+      );
+    }
+    styleUndoStack.push({ value, before, after });
+    styleRedoStack.length = 0;
+    commitTextStyles(after);
+
+    const caret = editable.selectionStart;
+    if (endStrike && caret === editable.selectionEnd) {
+      pendingStyle = {
+        at: caret,
+        flags: {
+          ...getTextStyleAt(textStyles, Math.max(0, caret - 1)),
+          strikethrough: false,
+        },
+      };
     }
   };
 

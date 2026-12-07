@@ -1,10 +1,12 @@
 import type { ExcalidrawTextElement, TextStyle, TextStyleRange } from "./types";
 
 /**
- * Bold / italic / underline formatting of parts of a text element.
+ * Bold / italic / underline / strikethrough formatting of parts of a text
+ * element.
  *
  * All styles are rendered without changing glyph advances (bold = fill plus a
- * thin same-color outline, italic = synthesized oblique, underline = a rule),
+ * thin same-color outline, italic = synthesized oblique, underline and
+ * strikethrough = a rule),
  * so text measurement & wrapping stay single-font and unaffected.
  */
 
@@ -15,12 +17,14 @@ export const TEXT_STYLES: readonly TextStyle[] = [
   "bold",
   "italic",
   "underline",
+  "strikethrough",
 ];
 
 const STYLE_BITS: Record<TextStyle, number> = {
   bold: 1,
   italic: 2,
   underline: 4,
+  strikethrough: 8,
 };
 
 type StyleMask = number;
@@ -29,12 +33,14 @@ export type TextStyleFlags = {
   bold: boolean;
   italic: boolean;
   underline: boolean;
+  strikethrough: boolean;
 };
 
 const maskToFlags = (mask: StyleMask): TextStyleFlags => ({
   bold: !!(mask & STYLE_BITS.bold),
   italic: !!(mask & STYLE_BITS.italic),
   underline: !!(mask & STYLE_BITS.underline),
+  strikethrough: !!(mask & STYLE_BITS.strikethrough),
 });
 
 export const textStyleFlagsToMask = (
@@ -42,7 +48,8 @@ export const textStyleFlagsToMask = (
 ): StyleMask =>
   (flags?.bold ? STYLE_BITS.bold : 0) |
   (flags?.italic ? STYLE_BITS.italic : 0) |
-  (flags?.underline ? STYLE_BITS.underline : 0);
+  (flags?.underline ? STYLE_BITS.underline : 0) |
+  (flags?.strikethrough ? STYLE_BITS.strikethrough : 0);
 
 const rangeToMask = (range: TextStyleRange): StyleMask =>
   textStyleFlagsToMask(range);
@@ -76,6 +83,7 @@ const fromMask = (mask: ArrayLike<number>): TextStyleRange[] => {
           ...(bits & STYLE_BITS.bold ? { bold: true } : null),
           ...(bits & STYLE_BITS.italic ? { italic: true } : null),
           ...(bits & STYLE_BITS.underline ? { underline: true } : null),
+          ...(bits & STYLE_BITS.strikethrough ? { strikethrough: true } : null),
         });
       }
       start = i;
@@ -533,10 +541,90 @@ export const getStyledRuns = (
 
 /** whether a line has any formatting (otherwise render it as plain text) */
 export const isStyledLine = (runs: readonly StyledRun[]) =>
-  runs.some((run) => run.bold || run.italic || run.underline);
+  runs.some(
+    (run) => run.bold || run.italic || run.underline || run.strikethrough,
+  );
 
 /** underline position (below the alphabetic baseline) & thickness */
 export const getUnderlineMetrics = (fontSize: number) => ({
   offset: fontSize * 0.12,
   thickness: Math.max(1, fontSize / 16),
 });
+
+/** strikethrough position (above the alphabetic baseline) & thickness */
+export const getStrikethroughMetrics = (fontSize: number) => ({
+  offset: fontSize * 0.28,
+  thickness: Math.max(1, fontSize / 16),
+});
+
+// -----------------------------------------------------------------------------
+// markdown
+// -----------------------------------------------------------------------------
+
+/**
+ * `~~text~~` (GitHub Flavored Markdown strikethrough): on one line, the text
+ * not starting or ending with whitespace or a tilde, nor holding a `~~`
+ */
+const MARKDOWN_STRIKETHROUGH_REGEX =
+  /~~([^\s~](?:(?:[^~\n]|~(?!~))*[^\s~])?)~~/g;
+
+/**
+ * Turns markdown strikethrough (`~~text~~`) into formatting: returns the text
+ * without the markers, and the ranges (offsets in the returned text) that
+ * were between them. A longer run of tildes (`~~~`) isn't a marker.
+ */
+export const parseMarkdownStrikethrough = (
+  text: string,
+): { text: string; ranges: { start: number; end: number }[] } => {
+  if (!text.includes("~~")) {
+    return { text, ranges: [] };
+  }
+
+  const ranges: { start: number; end: number }[] = [];
+  let out = "";
+  let last = 0;
+
+  for (const match of text.matchAll(MARKDOWN_STRIKETHROUGH_REGEX)) {
+    const index = match.index!;
+    const end = index + match[0].length;
+    if (text[index - 1] === "~" || text[end] === "~") {
+      continue;
+    }
+    out += text.slice(last, index);
+    ranges.push({ start: out.length, end: out.length + match[1].length });
+    out += match[1];
+    last = end;
+  }
+
+  return ranges.length
+    ? { text: out + text.slice(last), ranges }
+    : { text, ranges };
+};
+
+/**
+ * Applies markdown strikethrough (`~~text~~`) of a text: the text without the
+ * markers, and its formatting, kept on the same characters and struck through
+ * between the markers.
+ */
+export const applyMarkdownStrikethrough = (
+  text: string,
+  ranges: readonly TextStyleRange[] | null | undefined,
+): { text: string; textStyles: TextStyleRange[] | undefined } => {
+  const parsed = parseMarkdownStrikethrough(text);
+  let textStyles = parsed.ranges.length
+    ? remapTextStyles(ranges, text, parsed.text)
+    : ranges?.length
+    ? [...ranges]
+    : undefined;
+  for (const { start, end } of parsed.ranges) {
+    textStyles = setTextStyle(
+      textStyles,
+      start,
+      end,
+      "strikethrough",
+      true,
+      parsed.text.length,
+    );
+  }
+  return { text: parsed.text, textStyles };
+};
