@@ -124,7 +124,9 @@ export const actionCut = register<ClipboardEvent | null>({
       app,
     );
   },
-  keyTest: (event) => event[KEYS.CTRL_OR_CMD] && event.key === KEYS.X,
+  // (CtrlOrCmd+Shift+X is strikethrough; on macOS its key is a lowercase x)
+  keyTest: (event) =>
+    event[KEYS.CTRL_OR_CMD] && !event.shiftKey && event.key === KEYS.X,
 });
 
 export const actionCopyAsSvg = register({

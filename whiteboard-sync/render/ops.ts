@@ -22,6 +22,7 @@ import {
   isTextElement,
   newTextElement,
   normalizeTextStyles,
+  parseMarkdownStrikethrough,
   redrawTextBoundingBox,
   remapTextStyles,
   Scene,
@@ -208,16 +209,22 @@ const toGroupIds = (value: unknown): string[] => {
   return list.map((g) => g.trim());
 };
 
-const TEXT_STYLE_NAMES: readonly TextStyle[] = ["bold", "italic", "underline"];
+const TEXT_STYLE_NAMES: readonly TextStyle[] = [
+  "bold",
+  "italic",
+  "underline",
+  "strikethrough",
+];
 const hasTextStyleProps = (src: Json | undefined) =>
   !!src &&
   (TEXT_STYLE_NAMES.some((k) => src[k] !== undefined) ||
     src.styles !== undefined);
 
 /**
- * Bold/italic/underline for a text: {"bold": true} for all of it, and
- * "styles": [{"start", "end"} or {"text": "…"}, with "bold"/"italic"/
- * "underline" true or false] for parts (a "text" styles each occurrence).
+ * Bold/italic/underline/strikethrough for a text: {"bold": true} for all of
+ * it, and "styles": [{"start", "end"} or {"text": "…"}, with "bold"/"italic"/
+ * "underline"/"strikethrough" true or false] for parts (a "text" styles each
+ * occurrence).
  */
 const applyTextStyleProps = (
   current: readonly TextStyleRange[] | undefined,
@@ -235,7 +242,7 @@ const applyTextStyleProps = (
   if (props.styles !== undefined) {
     if (!Array.isArray(props.styles)) {
       throw new OpsError(
-        '"styles" must be a list of {start, end} or {text} with bold/italic/underline.',
+        '"styles" must be a list of {start, end} or {text} with bold/italic/underline/strikethrough.',
       );
     }
     for (const r of props.styles) {
@@ -273,6 +280,36 @@ const applyTextStyleProps = (
     }
   }
   return normalizeTextStyles(ranges, length);
+};
+
+/**
+ * Markdown strikethrough (`~~text~~`) in `holder[key]`, a text Claude gives:
+ * the markers go, and what was between them is struck through, as "styles"
+ * of `stylesHolder` (offsets in the text without the markers), applied
+ * before the styles asked for.
+ */
+const takeMarkdownStrikethrough = (
+  holder: Json | undefined,
+  key: string,
+  stylesHolder: Json | undefined,
+) => {
+  const value = holder?.[key];
+  if (
+    typeof value !== "string" ||
+    !stylesHolder ||
+    (stylesHolder.styles !== undefined && !Array.isArray(stylesHolder.styles))
+  ) {
+    return;
+  }
+  const parsed = parseMarkdownStrikethrough(value);
+  if (!parsed.ranges.length) {
+    return;
+  }
+  holder![key] = parsed.text;
+  stylesHolder.styles = [
+    ...parsed.ranges.map((range) => ({ ...range, strikethrough: true })),
+    ...(stylesHolder.styles || []),
+  ];
 };
 
 // skeleton props a path's or an SVG's parts don't take over
@@ -520,6 +557,21 @@ const runOps = async (
     }
   }
   const updates = ops.update || [];
+
+  // `~~text~~` in texts and labels: struck through
+  for (const s of skeletons) {
+    if (s.type === "text") {
+      takeMarkdownStrikethrough(s, "text", s);
+    } else if (s.label && typeof s.label === "object") {
+      takeMarkdownStrikethrough(s.label, "text", s.label);
+    }
+  }
+  for (const u of updates) {
+    if (u && typeof u === "object") {
+      takeMarkdownStrikethrough(u, "text", u);
+      takeMarkdownStrikethrough(u, "label", u);
+    }
+  }
 
   // images: the file the connector stored, at the size asked (or its own)
   for (const s of skeletons) {
@@ -1300,7 +1352,7 @@ const runOps = async (
       textChanges.text = el.originalText; // unwrapped again
     }
 
-    // bold/italic/underline: kept on the characters they were on when the
+    // text styles: kept on the characters they were on when the
     // text changes, then whatever is asked for
     const restyle = (
       t: ExcalidrawTextElement,

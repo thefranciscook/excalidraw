@@ -132,7 +132,7 @@ Claude gets these tools:
   - `path`: SVG path data (Bézier curves, arcs), flattened into lines and filled polygons (`render/vector.ts`);
   - `svg`: SVG markup or a link to one, turned into editable rectangles, ellipses, lines, polygons and texts, grouped (`render/svgImport.ts`). Gradients become one color; filters, masks and bitmaps inside are left out;
   - `image`: a PNG, JPEG, GIF, WebP or SVG picture from a link, a data URL or SVG markup, or an image already on the board;
-  - text: bold, italic and underline (all of it or parts), line height, any font size, all of Excalidraw's fonts, and fixed-width text boxes that wrap;
+  - text: bold, italic, underline and strikethrough (all of it or parts; `~~text~~` is struck through), line height, any font size, all of Excalidraw's fonts, and fixed-width text boxes that wrap;
   - groups (`group`) and a place in the stacking order (`z`, `above`, `below`).
 - `update_elements`: moves, resizes, restyles, relabels, regroups and restacks elements by id. A group id stands for all its elements, and moves them as one. Bound arrows follow, and a frame takes its contents along.
 - `delete_elements`: deletes elements with their labels (a frame with its contents, a group id all of its elements).

@@ -62,6 +62,7 @@ import { getLineHeightInPx } from "./textMeasurements";
 import {
   BOLD_STROKE_RATIO,
   getStyledLines,
+  getStrikethroughMetrics,
   getUnderlineMetrics,
   isStyledLine,
 } from "./textStyles";
@@ -783,6 +784,8 @@ const drawStyledTextLine = (
       : alignOffset;
   const { offset: underlineOffset, thickness: underlineThickness } =
     getUnderlineMetrics(element.fontSize);
+  const { offset: strikeOffset, thickness: strikeThickness } =
+    getStrikethroughMetrics(element.fontSize);
 
   context.save();
   context.textAlign = "left";
@@ -797,9 +800,19 @@ const drawStyledTextLine = (
     const x = startX + (prefix ? context.measureText(prefix).width : 0);
     const nextPrefix = prefix + run.text;
 
-    if (run.underline) {
+    if (run.underline || run.strikethrough) {
       const endX = startX + context.measureText(nextPrefix).width;
-      context.fillRect(x, y + underlineOffset, endX - x, underlineThickness);
+      if (run.underline) {
+        context.fillRect(x, y + underlineOffset, endX - x, underlineThickness);
+      }
+      if (run.strikethrough) {
+        context.fillRect(
+          x,
+          y - strikeOffset - strikeThickness / 2,
+          endX - x,
+          strikeThickness,
+        );
+      }
     }
 
     if (run.italic) {

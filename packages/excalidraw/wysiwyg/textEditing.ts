@@ -8,6 +8,7 @@ import { BULLET, getListLineMarker } from "@excalidraw/element";
  * - in a list (`• `, `1.`, `a)`…), Enter starts the next item (`• `, `2.`,
  *   `b)`…), and on an empty item ends the list
  * - `- ` and `* ` typed at the start of a line turn into a `• ` bullet
+ * - `~~text~~` typed turns into struck-through `text`
  */
 
 /** replace `start`–`end` with `text`, then select `selection` */
@@ -182,6 +183,44 @@ export const getAutoBulletEdit = (
     return null;
   }
   return { start: caret - 2, end: caret, text: `${BULLET} ` };
+};
+
+/**
+ * After typing a `~`: when it closes a markdown strikethrough (`~~text~~`,
+ * on one line, the text not starting or ending with whitespace or a tilde),
+ * the edit removing the markers, and the range of the text to strike through.
+ */
+export const getMarkdownStrikethroughEdit = (
+  value: string,
+  caret: number,
+): { edit: TextEdit; strike: { start: number; end: number } } | null => {
+  const lineStart = getLineStart(value, caret);
+  const before = value.slice(lineStart, caret);
+  const closeAt = before.length - 2;
+  if (
+    closeAt < 3 ||
+    !before.endsWith("~~") ||
+    before[closeAt - 1] === "~" ||
+    value[caret] === "~"
+  ) {
+    return null;
+  }
+
+  const openAt = before.lastIndexOf("~~", closeAt - 3);
+  if (openAt === -1 || before[openAt - 1] === "~") {
+    return null;
+  }
+
+  const content = before.slice(openAt + 2, closeAt);
+  if (/^[\s~]|[\s~]$/.test(content) || content.includes("~~")) {
+    return null;
+  }
+
+  const start = lineStart + openAt;
+  return {
+    edit: { start, end: caret, text: content },
+    strike: { start, end: start + content.length },
+  };
 };
 
 /**

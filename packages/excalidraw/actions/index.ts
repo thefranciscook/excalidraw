@@ -99,4 +99,5 @@ export {
   actionToggleTextBold,
   actionToggleTextItalic,
   actionToggleTextUnderline,
+  actionToggleTextStrikethrough,
 } from "./actionTextStyle";

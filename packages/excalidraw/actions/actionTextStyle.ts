@@ -93,7 +93,11 @@ const createToggleTextStyleAction = <T extends ActionName>(
       getSelectedTextElements(elements, appState).length > 0,
   });
 
-type ActionName = "toggleTextBold" | "toggleTextItalic" | "toggleTextUnderline";
+type ActionName =
+  | "toggleTextBold"
+  | "toggleTextItalic"
+  | "toggleTextUnderline"
+  | "toggleTextStrikethrough";
 
 export const actionToggleTextBold = createToggleTextStyleAction(
   "toggleTextBold",
@@ -108,4 +112,9 @@ export const actionToggleTextItalic = createToggleTextStyleAction(
 export const actionToggleTextUnderline = createToggleTextStyleAction(
   "toggleTextUnderline",
   "underline",
+);
+
+export const actionToggleTextStrikethrough = createToggleTextStyleAction(
+  "toggleTextStrikethrough",
+  "strikethrough",
 );

@@ -138,6 +138,7 @@ export type ActionName =
   | "toggleTextBold"
   | "toggleTextItalic"
   | "toggleTextUnderline"
+  | "toggleTextStrikethrough"
   | "elementStats"
   | "searchMenu"
   | "copyElementLink"

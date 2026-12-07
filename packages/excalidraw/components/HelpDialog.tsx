@@ -225,6 +225,10 @@ export const HelpDialog = ({ onClose }: { onClose?: () => void }) => {
               shortcuts={[getShortcutKey("CtrlOrCmd+U")]}
             />
             <Shortcut
+              label={t("helpDialog.textStrikethrough")}
+              shortcuts={[getShortcutKey("CtrlOrCmd+Shift+X"), "~~"]}
+            />
+            <Shortcut
               label={t("helpDialog.textFinish")}
               shortcuts={[
                 getShortcutKey("Esc"),

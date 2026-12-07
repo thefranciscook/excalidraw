@@ -1,4 +1,5 @@
 import {
+  applyMarkdownStrikethrough,
   diffTextEdit,
   getStyledLines,
   getStyledRuns,
@@ -6,6 +7,7 @@ import {
   isRangeStyled,
   mapWrappedTextToOriginal,
   normalizeTextStyles,
+  parseMarkdownStrikethrough,
   remapTextStyles,
   setTextStyle,
   spliceTextStyles,
@@ -20,7 +22,7 @@ const describeRuns = (runs: ReturnType<typeof getStyledRuns>) =>
       (run) =>
         `${run.text}${run.bold ? "[b]" : ""}${run.italic ? "[i]" : ""}${
           run.underline ? "[u]" : ""
-        }`,
+        }${run.strikethrough ? "[s]" : ""}`,
     )
     .join("|");
 
@@ -92,6 +94,7 @@ describe("textStyles", () => {
         bold: true,
         italic: false,
         underline: false,
+        strikethrough: false,
       });
       expect(getTextStyleAt(ranges, 6).bold).toBe(false);
       expect(setTextStyle(ranges, 0, 10, "underline", true, 10)).toEqual([
@@ -218,6 +221,56 @@ describe("textStyles", () => {
       // cached per element
       expect(getStyledLines(element)).toBe(getStyledLines(element));
       expect(getStyledLines({ ...element, textStyles: undefined })).toBe(null);
+    });
+  });
+
+  describe("markdown strikethrough", () => {
+    it("parses ~~text~~", () => {
+      expect(
+        parseMarkdownStrikethrough("• ~~How do we preserve local terms?~~"),
+      ).toEqual({
+        text: "• How do we preserve local terms?",
+        ranges: [{ start: 2, end: 33 }],
+      });
+      expect(parseMarkdownStrikethrough("~~a~~ b ~~c d~~")).toEqual({
+        text: "a b c d",
+        ranges: [
+          { start: 0, end: 1 },
+          { start: 4, end: 7 },
+        ],
+      });
+    });
+
+    it("leaves what isn't markdown strikethrough", () => {
+      for (const text of [
+        "no tildes",
+        "~~ a~~",
+        "~~a ~~",
+        "~~~~",
+        "~~~a~~~",
+        "~~a\nb~~",
+        "~a~",
+      ]) {
+        expect(parseMarkdownStrikethrough(text)).toEqual({ text, ranges: [] });
+      }
+    });
+
+    it("strikes through, keeping the other formatting", () => {
+      const { text, textStyles } = applyMarkdownStrikethrough("x ~~bold~~", [
+        { start: 0, end: 10, bold: true },
+      ]);
+      expect(text).toBe("x bold");
+      expect(describeRuns(getStyledRuns(text, textStyles))).toBe(
+        "x [b]|bold[b][s]",
+      );
+    });
+
+    it("toggles strikethrough like the other styles", () => {
+      const ranges = toggleTextStyle(undefined, 0, 3, "strikethrough", 5);
+      expect(ranges).toEqual([{ start: 0, end: 3, strikethrough: true }]);
+      expect(isRangeStyled(ranges, 1, 2, "strikethrough")).toBe(true);
+      expect(getTextStyleAt(ranges, 0).strikethrough).toBe(true);
+      expect(normalizeTextStyles(ranges, 5)).toEqual(ranges);
     });
   });
 });

@@ -25,6 +25,7 @@ export const CODES = {
   I: "KeyI",
   U: "KeyU",
   V: "KeyV",
+  X: "KeyX",
   Z: "KeyZ",
   Y: "KeyY",
   R: "KeyR",
@@ -142,18 +143,25 @@ export const matchKey = (
 };
 
 /**
- * The text formatting shortcut (CtrlOrCmd+B / I / U, without Shift or Alt)
- * of a key event, if any. Falls back to key codes on non-latin layouts.
+ * The text formatting shortcut (CtrlOrCmd+B / I / U, without Shift or Alt,
+ * and CtrlOrCmd+Shift+X for strikethrough) of a key event, if any. Falls back
+ * to key codes on non-latin layouts.
  */
 export const getTextStyleShortcut = (
   event: KeyboardEvent | React.KeyboardEvent<Element>,
-): "bold" | "italic" | "underline" | null => {
-  if (!event[KEYS.CTRL_OR_CMD] || event.shiftKey || event.altKey) {
+): "bold" | "italic" | "underline" | "strikethrough" | null => {
+  if (!event[KEYS.CTRL_OR_CMD] || event.altKey) {
     return null;
   }
 
   const key = event.key.toLowerCase();
   const useCode = !isLatinChar(key);
+
+  if (event.shiftKey) {
+    return key === KEYS.X || (useCode && event.code === CODES.X)
+      ? "strikethrough"
+      : null;
+  }
 
   if (key === KEYS.B || (useCode && event.code === CODES.B)) {
     return "bold";

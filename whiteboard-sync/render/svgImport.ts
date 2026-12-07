@@ -406,6 +406,9 @@ export const svgToSkeletons = (
           ...(/underline/.test(cs.textDecorationLine)
             ? { underline: true }
             : {}),
+          ...(/line-through/.test(cs.textDecorationLine)
+            ? { strikethrough: true }
+            : {}),
         });
         continue;
       }
