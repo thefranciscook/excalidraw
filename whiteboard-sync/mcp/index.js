@@ -28,12 +28,7 @@ const createBoards = require("./boards");
 const { createView } = require("./view");
 const { loadMedia, MediaError } = require("./media");
 
-const PROTOCOL_VERSIONS = [
-  "2025-11-25",
-  "2025-06-18",
-  "2025-03-26",
-  "2024-11-05",
-];
+const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const DEFAULT_MAX_SIDE = 1568; // about what Claude looks at anyway
 const MAX_IMAGE_BYTES = 1024 * 1024;
 const MAX_INLINE_IMAGES = 6;
@@ -64,29 +59,15 @@ const SKELETON_HELP = `Excalidraw element skeletons. Give elements short ids of 
 - Colors are hex, e.g. "#1971c2", "#a5d8ff", or "transparent". For crisp, precise work use roughness 0, fontFamily 6 or 9, and fillStyle "solid".
 Example: [{"type":"frame","id":"flow","name":"Login flow","x":0,"y":0,"width":640,"height":260,"children":["a","b","ab"]},{"type":"rectangle","id":"a","x":40,"y":80,"width":180,"height":80,"label":{"text":"Browser"}},{"type":"rectangle","id":"b","x":420,"y":80,"width":180,"height":80,"label":{"text":"API"},"backgroundColor":"#a5d8ff","fillStyle":"solid"},{"type":"arrow","id":"ab","start":{"id":"a"},"end":{"id":"b"},"label":{"text":"POST /login"}}]`;
 
-const BOARD_ARG = {
-  type: "string",
-  description: "Board or frame link, board id, or (part of) the board's name.",
-};
-const MAX_SIZE_ARG = {
-  type: "integer",
-  minimum: 400,
-  maximum: 3000,
-  description: "Longest side of the returned picture in pixels. Default 1568.",
-};
-const WRITE = {
-  readOnlyHint: false,
-  destructiveHint: false,
-  idempotentHint: false,
-  openWorldHint: false,
-};
+const BOARD_ARG = { type: "string", description: "Board or frame link, board id, or (part of) the board's name." };
+const MAX_SIZE_ARG = { type: "integer", minimum: 400, maximum: 3000, description: "Longest side of the returned picture in pixels. Default 1568." };
+const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 
 // app-only helper for the in-chat view (see view.js), hidden from the model
 const VIEW_IMAGES_TOOL = {
   name: "view_images",
   title: "Images for the whiteboard view",
-  description:
-    "Used by the whiteboard's in-chat view to load the pictures of a get_frame or get_image result. Not for the model.",
+  description: "Used by the whiteboard's in-chat view to load the pictures of a get_frame or get_image result. Not for the model.",
   inputSchema: {
     type: "object",
     properties: {
@@ -105,13 +86,8 @@ const TOOLS = [
   {
     name: "list_boards",
     title: "List boards",
-    description:
-      "List the whiteboard's boards with their ids, frame counts, last-saved dates and links.",
-    inputSchema: {
-      type: "object",
-      properties: {},
-      additionalProperties: false,
-    },
+    description: "List the whiteboard's boards with their ids, frame counts, last-saved dates and links.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   {
@@ -121,10 +97,7 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        board: {
-          type: "string",
-          description: "Board link, id, or (part of) its name.",
-        },
+        board: { type: "string", description: "Board link, id, or (part of) its name." },
       },
       required: ["board"],
       additionalProperties: false,
@@ -139,26 +112,13 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        board: {
-          type: "string",
-          description:
-            "Board or frame link, board id, or (part of) the board's name.",
-        },
-        frame: {
-          type: "string",
-          description:
-            "Frame id or (part of) its name. Leave out for a frame link, or for the whole board.",
-        },
+        board: { type: "string", description: "Board or frame link, board id, or (part of) the board's name." },
+        frame: { type: "string", description: "Frame id or (part of) its name. Leave out for a frame link, or for the whole board." },
         include_images: {
           type: "boolean",
           description: `Also attach the frame's original images (up to ${MAX_INLINE_IMAGES}, scaled to fit). Default false; the rendered image already shows them.`,
         },
-        max_size: {
-          type: "integer",
-          minimum: 400,
-          maximum: 3000,
-          description: `Longest side of the rendered image in pixels. Default ${DEFAULT_MAX_SIDE}.`,
-        },
+        max_size: { type: "integer", minimum: 400, maximum: 3000, description: `Longest side of the rendered image in pixels. Default ${DEFAULT_MAX_SIDE}.` },
       },
       required: ["board"],
       additionalProperties: false,
@@ -174,11 +134,7 @@ const TOOLS = [
       type: "object",
       properties: {
         board: BOARD_ARG,
-        frame: {
-          type: "string",
-          description:
-            "Frame id or name to show. Default: where the changes are.",
-        },
+        frame: { type: "string", description: "Frame id or name to show. Default: where the changes are." },
         max_size: MAX_SIZE_ARG,
       },
       required: ["board"],
@@ -189,13 +145,10 @@ const TOOLS = [
   {
     name: "create_board",
     title: "Create a board",
-    description:
-      "Create a new, empty board. Returns its id and link, which the user can open to watch and draw along.",
+    description: "Create a new, empty board. Returns its id and link, which the user can open to watch and draw along.",
     inputSchema: {
       type: "object",
-      properties: {
-        name: { type: "string", description: "The board's name." },
-      },
+      properties: { name: { type: "string", description: "The board's name." } },
       required: ["name"],
       additionalProperties: false,
     },
@@ -209,18 +162,8 @@ const TOOLS = [
       type: "object",
       properties: {
         board: BOARD_ARG,
-        elements: {
-          type: "array",
-          minItems: 1,
-          maxItems: 300,
-          items: { type: "object" },
-          description: "Element skeletons, see the tool description.",
-        },
-        frame: {
-          type: "string",
-          description:
-            "Id or name of an existing frame to draw in. x/y are then relative to its top-left corner.",
-        },
+        elements: { type: "array", minItems: 1, maxItems: 300, items: { type: "object" }, description: "Element skeletons, see the tool description." },
+        frame: { type: "string", description: "Id or name of an existing frame to draw in. x/y are then relative to its top-left corner." },
         max_size: MAX_SIZE_ARG,
       },
       required: ["board", "elements"],
@@ -249,11 +192,7 @@ const TOOLS = [
             required: ["id"],
           },
         },
-        frame: {
-          type: "string",
-          description:
-            "Frame id or name to show afterwards. Default: where the changes are.",
-        },
+        frame: { type: "string", description: "Frame id or name to show afterwards. Default: where the changes are." },
         max_size: MAX_SIZE_ARG,
       },
       required: ["board", "updates"],
@@ -270,17 +209,8 @@ const TOOLS = [
       type: "object",
       properties: {
         board: BOARD_ARG,
-        ids: {
-          type: "array",
-          minItems: 1,
-          maxItems: 300,
-          items: { type: "string" },
-        },
-        frame: {
-          type: "string",
-          description:
-            "Frame id or name to show afterwards. Default: where the deleted elements were.",
-        },
+        ids: { type: "array", minItems: 1, maxItems: 300, items: { type: "string" } },
+        frame: { type: "string", description: "Frame id or name to show afterwards. Default: where the deleted elements were." },
         max_size: MAX_SIZE_ARG,
       },
       required: ["board", "ids"],
@@ -297,33 +227,12 @@ const TOOLS = [
       type: "object",
       properties: {
         board: BOARD_ARG,
-        ids: {
-          type: "array",
-          minItems: 1,
-          maxItems: 300,
-          items: { type: "string" },
-          description: "Element or group ids.",
-        },
-        align: {
-          type: "string",
-          enum: ["left", "center", "right", "top", "middle", "bottom"],
-        },
+        ids: { type: "array", minItems: 1, maxItems: 300, items: { type: "string" }, description: "Element or group ids." },
+        align: { type: "string", enum: ["left", "center", "right", "top", "middle", "bottom"] },
         distribute: { type: "string", enum: ["horizontal", "vertical"] },
-        gap: {
-          type: "number",
-          description: "With distribute: the space between them, in px.",
-        },
-        to: {
-          type: "string",
-          enum: ["elements", "frame"],
-          description:
-            "What to align and distribute along: the box around the elements (default), or the frame they're all in.",
-        },
-        frame: {
-          type: "string",
-          description:
-            "Frame id or name to show afterwards. Default: where the elements are.",
-        },
+        gap: { type: "number", description: "With distribute: the space between them, in px." },
+        to: { type: "string", enum: ["elements", "frame"], description: 'What to align and distribute along: the box around the elements (default), or the frame they\'re all in.' },
+        frame: { type: "string", description: "Frame id or name to show afterwards. Default: where the elements are." },
         max_size: MAX_SIZE_ARG,
       },
       required: ["board", "ids"],
@@ -334,21 +243,12 @@ const TOOLS = [
   {
     name: "get_image",
     title: "Get an image",
-    description:
-      "Get one image from a board at full resolution (scaled to fit if very large), by the file_id that get_frame lists.",
+    description: "Get one image from a board at full resolution (scaled to fit if very large), by the file_id that get_frame lists.",
     inputSchema: {
       type: "object",
       properties: {
-        file_id: {
-          type: "string",
-          description: "The image's file_id from get_frame.",
-        },
-        max_size: {
-          type: "integer",
-          minimum: 400,
-          maximum: 3000,
-          description: "Longest side in pixels. Default 2000.",
-        },
+        file_id: { type: "string", description: "The image's file_id from get_frame." },
+        max_size: { type: "integer", minimum: 400, maximum: 3000, description: "Longest side in pixels. Default 2000." },
       },
       required: ["file_id"],
       additionalProperties: false,
@@ -360,8 +260,7 @@ const TOOLS = [
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers":
-    "Authorization, Content-Type, Mcp-Protocol-Version, Mcp-Session-Id",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type, Mcp-Protocol-Version, Mcp-Session-Id",
   "Access-Control-Expose-Headers": "WWW-Authenticate, Mcp-Session-Id",
   "Access-Control-Max-Age": "86400",
 };
@@ -373,10 +272,7 @@ const imageContent = (dataURL, mimeType) => ({
 });
 const text = (s) => ({ type: "text", text: s });
 // ids as a short list: "a, b, c … z"
-const listIds = (ids) =>
-  ids.length > 6
-    ? `${ids.slice(0, 3).join(", ")} … ${ids[ids.length - 1]}`
-    : ids.join(", ");
+const listIds = (ids) => (ids.length > 6 ? `${ids.slice(0, 3).join(", ")} … ${ids[ids.length - 1]}` : ids.join(", "));
 // one line per id, the parts of a path or SVG ("logo:1", "logo:2", …) on one
 const idLines = (ids) => {
   const lines = [];
@@ -393,42 +289,17 @@ const idLines = (ids) => {
   }
   return lines.map((line) => {
     const p = parts.get(line);
-    return p
-      ? `- ${p.length} element(s) of ${line}: ${listIds(p)}`
-      : `- ${line}`;
+    return p ? `- ${p.length} element(s) of ${line}: ${listIds(p)}` : `- ${line}`;
   });
 };
-const pickDefined = (src, keys) =>
-  Object.fromEntries(
-    keys.filter((k) => src[k] !== undefined).map((k) => [k, src[k]]),
-  );
-const dataURLBytes = (dataURL) =>
-  Math.floor((dataURL.length - dataURL.indexOf(",") - 1) * 0.75);
+const pickDefined = (src, keys) => Object.fromEntries(keys.filter((k) => src[k] !== undefined).map((k) => [k, src[k]]));
+const dataURLBytes = (dataURL) => Math.floor((dataURL.length - dataURL.indexOf(",") - 1) * 0.75);
 
-module.exports = function createConnector({
-  dataDir,
-  readBoard,
-  createBoard,
-  commit,
-  journal,
-  listBoardIds,
-  getFile,
-  putFile = null,
-  noteClaudeActivity = () => {},
-}) {
-  const publicUrl = (
-    process.env.PUBLIC_URL || "https://whiteboard.supa.company"
-  ).replace(/\/+$/, "");
-  const oauth = createOAuth({
-    dataDir,
-    publicUrl,
-    user: process.env.MCP_USER,
-    password: process.env.MCP_PASSWORD,
-  });
+module.exports = function createConnector({ dataDir, readBoard, createBoard, commit, journal, listBoardIds, getFile, putFile = null, noteClaudeActivity = () => {} }) {
+  const publicUrl = (process.env.PUBLIC_URL || "https://whiteboard.supa.company").replace(/\/+$/, "");
+  const oauth = createOAuth({ dataDir, publicUrl, user: process.env.MCP_USER, password: process.env.MCP_PASSWORD });
   const renderer = createRenderer({
-    renderDir: path.resolve(
-      process.env.WHITEBOARD_RENDER_DIR || "/var/www/excalidraw/render",
-    ),
+    renderDir: path.resolve(process.env.WHITEBOARD_RENDER_DIR || "/var/www/excalidraw/render"),
     readBoard,
     getFile,
   });
@@ -436,42 +307,22 @@ module.exports = function createConnector({
   const view = createView();
 
   // with the view: tools with a picture point hosts at it, plus its helper tool
-  const VIEW_TOOLS = [
-    "get_frame",
-    "get_image",
-    "get_changes",
-    "add_elements",
-    "update_elements",
-    "delete_elements",
-    "arrange_elements",
-  ];
+  const VIEW_TOOLS = ["get_frame", "get_image", "get_changes", "add_elements", "update_elements", "delete_elements", "arrange_elements"];
   const toolList = view
     ? [
         ...TOOLS.map((t) =>
           VIEW_TOOLS.includes(t.name)
-            ? {
-                ...t,
-                _meta: {
-                  ui: { resourceUri: view.uri },
-                  "ui/resourceUri": view.uri,
-                },
-              }
+            ? { ...t, _meta: { ui: { resourceUri: view.uri }, "ui/resourceUri": view.uri } }
             : t,
         ),
         { ...VIEW_IMAGES_TOOL, _meta: { ui: { visibility: ["app"] } } },
       ]
     : TOOLS;
 
-  if (!oauth.enabled)
-    console.warn(
-      "MCP_USER/MCP_PASSWORD not set: the Claude connector (/mcp) is disabled",
-    );
+  if (!oauth.enabled) console.warn("MCP_USER/MCP_PASSWORD not set: the Claude connector (/mcp) is disabled");
   else {
     const why = renderer.available();
-    if (why)
-      console.warn(
-        `Claude connector: frames come without a rendered image: ${why}`,
-      );
+    if (why) console.warn(`Claude connector: frames come without a rendered image: ${why}`);
     const whyNot = renderer.available("ops.html");
     if (whyNot) console.warn(`Claude connector: Claude can't draw: ${whyNot}`);
   }
@@ -502,14 +353,9 @@ module.exports = function createConnector({
     let lines;
     let ids = [];
     if (typeof last !== "number") {
-      lines = [
-        "- This is your first look at this board. From now on, what the user changes is listed here.",
-      ];
+      lines = ["- This is your first look at this board. From now on, what the user changes is listed here."];
     } else {
-      const folded =
-        last < rev
-          ? foldChanges(journal.since(boardId, last), { skipRevs: ownRevs })
-          : [];
+      const folded = last < rev ? foldChanges(journal.since(boardId, last), { skipRevs: ownRevs }) : [];
       ({ lines, ids } = boards.changesText(board, folded));
       if (!lines.length) lines = ["- Nothing: no one else changed the board."];
     }
@@ -519,26 +365,13 @@ module.exports = function createConnector({
     }
     return { board, lines, ids };
   };
-  const lookText = (look) =>
-    ["", "## Since your last look", ...look.lines].join("\n");
+  const lookText = (look) => ["", "## Since your last look", ...look.lines].join("\n");
 
   // keep tool results small: shrink until the image fits
   const renderFitted = async ({ boardId, frameId, max_size, highlight }) => {
-    let maxSide = Math.min(
-      3000,
-      Math.max(400, Number(max_size) || DEFAULT_MAX_SIDE),
-    );
-    let render = await renderer.render({
-      boardId,
-      frameId,
-      maxSide,
-      highlight,
-    });
-    while (
-      !render.error &&
-      dataURLBytes(render.dataURL) > MAX_IMAGE_BYTES &&
-      maxSide > 600
-    ) {
+    let maxSide = Math.min(3000, Math.max(400, Number(max_size) || DEFAULT_MAX_SIDE));
+    let render = await renderer.render({ boardId, frameId, maxSide, highlight });
+    while (!render.error && dataURLBytes(render.dataURL) > MAX_IMAGE_BYTES && maxSide > 600) {
       maxSide = Math.round(maxSide * 0.75);
       render = await renderer.render({ boardId, frameId, maxSide, highlight });
     }
@@ -552,10 +385,7 @@ module.exports = function createConnector({
     for (const id of ids) {
       const el = byId.get(id);
       if (!el) continue;
-      const key =
-        el.type === "frame" || el.type === "magicframe"
-          ? el.id
-          : el.frameId || "";
+      const key = el.type === "frame" || el.type === "magicframe" ? el.id : el.frameId || "";
       counts.set(key, (counts.get(key) || 0) + 1);
     }
     if (counts.size !== 1) return null;
@@ -566,22 +396,9 @@ module.exports = function createConnector({
 
   // picture + text result; the picture also goes in structuredContent, so
   // the in-chat view never has to call the tool again
-  const pictureResult = async ({
-    board,
-    frame,
-    max_size,
-    highlight,
-    lines,
-  }) => {
-    const render = await renderFitted({
-      boardId: board.id,
-      frameId: frame && frame.id,
-      max_size,
-      highlight,
-    });
-    const title = `# ${board.name}${
-      frame ? ` / ${frame.name || "Frame"}` : " (whole board)"
-    }`;
+  const pictureResult = async ({ board, frame, max_size, highlight, lines }) => {
+    const render = await renderFitted({ boardId: board.id, frameId: frame && frame.id, max_size, highlight });
+    const title = `# ${board.name}${frame ? ` / ${frame.name || "Frame"}` : " (whole board)"}`;
     const head = [title, "", `- Link: ${boards.boardLink(board, frame)}`];
     if (frame) head.push(`- Showing frame id ${frame.id}`);
     if (render.error) head.push(`- No picture: ${render.error}`);
@@ -597,66 +414,37 @@ module.exports = function createConnector({
   };
 
   // runs edits ({add, update, delete, arrange}) on a board as Claude
-  const edit = async (
-    args,
-    ops,
-    { describeResult, frameFor, beforeCommit },
-  ) => {
+  const edit = async (args, ops, { describeResult, frameFor, beforeCommit }) => {
     const { board } = boards.resolveBoard(args.board);
     // open tabs of the board say Claude is drawing there
     noteClaudeActivity(board.id, "drawing");
-    const shownFrame = args.frame
-      ? boards.resolveFrameRef(board, args.frame)
-      : null;
-    const result = await renderer.runOps({
-      elements: board.elements || [],
-      ops: await ops(board),
-    });
+    const shownFrame = args.frame ? boards.resolveFrameRef(board, args.frame) : null;
+    const result = await renderer.runOps({ elements: board.elements || [], ops: await ops(board) });
     if (!result.ok) throw new boards.LookupError(result.error);
     if (beforeCommit) await beforeCommit(result);
     const ownRevs = new Set();
     if (result.changed.length) {
       const saved = commit(board.id, result.changed, "claude");
-      if (!saved)
-        throw new boards.LookupError("The board was deleted in the meantime.");
+      if (!saved) throw new boards.LookupError("The board was deleted in the meantime.");
       if (saved.changes.length) ownRevs.add(saved.rev);
       noteClaudeActivity(board.id, "drawing");
     }
     const look = lookAt(board.id, ownRevs);
-    const frame =
-      shownFrame ||
-      frameAround(frameFor === "before" ? board : look.board, [
-        ...result.created.map((c) => c.id),
-        ...result.updated,
-        ...result.deleted,
-      ]);
+    const frame = shownFrame || frameAround(frameFor === "before" ? board : look.board, [...result.created.map((c) => c.id), ...result.updated, ...result.deleted]);
     const lines = ["", ...describeResult(result)];
-    if (result.warnings.length)
-      lines.push("", "## Warnings", ...result.warnings.map((w) => `- ${w}`));
+    if (result.warnings.length) lines.push("", "## Warnings", ...result.warnings.map((w) => `- ${w}`));
     lines.push(lookText(look));
-    return pictureResult({
-      board: look.board,
-      frame,
-      max_size: args.max_size,
-      lines,
-    });
+    return pictureResult({ board: look.board, frame, max_size: args.max_size, lines });
   };
 
   // stored file or one inlined in an imported board
-  const loadImage = async (fileId, board) =>
-    (board && board.files && board.files[fileId]) || (await getFile(fileId));
+  const loadImage = async (fileId, board) => (board && board.files && board.files[fileId]) || (await getFile(fileId));
 
   const fitImage = async (file, maxSide) => {
-    const small = await renderer.shrinkImage({
-      dataURL: file.dataURL,
-      maxSide,
-      maxBytes: MAX_IMAGE_BYTES,
-    });
+    const small = await renderer.shrinkImage({ dataURL: file.dataURL, maxSide, maxBytes: MAX_IMAGE_BYTES });
     if (small) return small;
     // no browser to scale with: send it as is when it's small enough
-    return dataURLBytes(file.dataURL) <= MAX_IMAGE_BYTES
-      ? { dataURL: file.dataURL, mimeType: file.mimeType }
-      : null;
+    return dataURLBytes(file.dataURL) <= MAX_IMAGE_BYTES ? { dataURL: file.dataURL, mimeType: file.mimeType } : null;
   };
 
   const tools = {
@@ -664,40 +452,20 @@ module.exports = function createConnector({
 
     list_frames: async ({ board }) => [text(boards.listFramesText(board))],
 
-    get_frame: async (
-      { board, frame, include_images, max_size },
-      { look = true } = {},
-    ) => {
+    get_frame: async ({ board, frame, include_images, max_size }, { look = true } = {}) => {
       const found = boards.getFrame(board, frame);
       if (look) noteClaudeActivity(found.board.id, "looking");
-      const render = await renderFitted({
-        boardId: found.board.id,
-        frameId: found.frame && found.frame.id,
-        max_size,
-      });
+      const render = await renderFitted({ boardId: found.board.id, frameId: found.frame && found.frame.id, max_size });
       const content = [];
-      if (!render.error)
-        content.push(imageContent(render.dataURL, render.mimeType));
-      content.push(
-        text(
-          boards.summaryText({ ...found, render }) +
-            (look ? "\n" + lookText(lookAt(found.board.id)) : ""),
-        ),
-      );
+      if (!render.error) content.push(imageContent(render.dataURL, render.mimeType));
+      content.push(text(boards.summaryText({ ...found, render }) + (look ? "\n" + lookText(lookAt(found.board.id)) : "")));
 
       if (include_images) {
-        const ids = [...new Set(found.images.map((el) => el.fileId))].slice(
-          0,
-          MAX_INLINE_IMAGES,
-        );
+        const ids = [...new Set(found.images.map((el) => el.fileId))].slice(0, MAX_INLINE_IMAGES);
         for (const id of ids) {
           const file = await loadImage(id, found.board).catch(() => null);
           const fitted = file && (await fitImage(file, 1200));
-          content.push(
-            fitted
-              ? imageContent(fitted.dataURL, fitted.mimeType)
-              : text(`(image ${id} couldn't be loaded)`),
-          );
+          content.push(fitted ? imageContent(fitted.dataURL, fitted.mimeType) : text(`(image ${id} couldn't be loaded)`));
         }
       }
       return content;
@@ -707,89 +475,49 @@ module.exports = function createConnector({
       const { board } = boards.resolveBoard(ref);
       noteClaudeActivity(board.id, "looking");
       const look = lookAt(board.id);
-      const frame = frameRef
-        ? boards.resolveFrameRef(look.board, frameRef)
-        : frameAround(look.board, look.ids);
-      const lines = [
-        "",
-        look.ids.length ? "Changed elements are outlined in orange." : "",
-        lookText(look),
-      ];
-      return pictureResult({
-        board: look.board,
-        frame,
-        max_size,
-        highlight: look.ids,
-        lines,
-      });
+      const frame = frameRef ? boards.resolveFrameRef(look.board, frameRef) : frameAround(look.board, look.ids);
+      const lines = ["", look.ids.length ? "Changed elements are outlined in orange." : "", lookText(look)];
+      return pictureResult({ board: look.board, frame, max_size, highlight: look.ids, lines });
     },
 
     create_board: async ({ name }) => {
       const board = createBoard({ name });
       cursors[board.id] = 0;
       saveCursors();
-      return [
-        text(
-          [
-            `# ${board.name}`,
-            "",
-            `- Link: ${boards.boardLink(board)}`,
-            `- Board id ${board.id}`,
-            "",
-            "The board is empty. Share the link with the user so they can watch and draw along. Start with a frame for your diagram.",
-          ].join("\n"),
-        ),
-      ];
+      return [text([`# ${board.name}`, "", `- Link: ${boards.boardLink(board)}`, `- Board id ${board.id}`, "", "The board is empty. Share the link with the user so they can watch and draw along. Start with a frame for your diagram."].join("\n"))];
     },
 
     add_elements: async (args) => {
-      if (!Array.isArray(args.elements) || !args.elements.length)
-        throw new boards.LookupError("Give at least one element.");
+      if (!Array.isArray(args.elements) || !args.elements.length) throw new boards.LookupError("Give at least one element.");
       let newFiles = [];
       return edit(
         args,
         async (board) => {
-          const into = args.frame
-            ? boards.resolveFrameRef(board, args.frame)
-            : null;
-          const elements = args.elements.map((el) =>
-            el && typeof el === "object" ? { ...el } : el,
-          );
+          const into = args.frame ? boards.resolveFrameRef(board, args.frame) : null;
+          const elements = args.elements.map((el) => (el && typeof el === "object" ? { ...el } : el));
           let media;
           try {
             media = await loadMedia(elements, { getFile, board });
           } catch (e) {
-            if (e instanceof MediaError)
-              throw new boards.LookupError(e.message);
+            if (e instanceof MediaError) throw new boards.LookupError(e.message);
             throw e;
           }
           if (media.newFiles.length && !putFile) {
-            throw new boards.LookupError(
-              "Images can't be added on this server: it has no image storage (GITHUB_TOKEN). An SVG can still be drawn as shapes with an svg element.",
-            );
+            throw new boards.LookupError("Images can't be added on this server: it has no image storage (GITHUB_TOKEN). An SVG can still be drawn as shapes with an svg element.");
           }
           newFiles = media.newFiles;
-          return {
-            add: { elements, frame: into && into.id },
-            files: media.files,
-          };
+          return { add: { elements, frame: into && into.id }, files: media.files };
         },
         {
           // browsers get images from the image store, so they go there first
           beforeCommit: async (result) => {
-            const used = new Set(
-              result.changed
-                .filter((el) => el.type === "image")
-                .map((el) => el.fileId),
-            );
+            const used = new Set(result.changed.filter((el) => el.type === "image").map((el) => el.fileId));
             for (const file of newFiles.filter((f) => used.has(f.id))) {
               try {
                 await putFile(file);
               } catch (e) {
                 console.error(`couldn't store image ${file.id}:`, e.message);
-                throw new boards.LookupError(
-                  "An image couldn't be stored on the server, so nothing was added. Try again in a moment.",
-                );
+                throw new boards.LookupError("An image couldn't be stored on the server, so nothing was added. Try again in a moment.");
               }
             }
           },
@@ -799,12 +527,8 @@ module.exports = function createConnector({
               c.parts
                 ? c.parts.length === 1 && c.parts[0] === c.id
                   ? `- ${c.type} id ${c.id} (drawn as a line)`
-                  : `- ${c.type} id ${c.id}: ${
-                      c.parts.length
-                    } elements (${listIds(c.parts)}) in group ${c.id}`
-                : `- ${c.type} id ${c.id}${
-                    c.text ? ` "${c.text.slice(0, 80)}"` : ""
-                  }`,
+                  : `- ${c.type} id ${c.id}: ${c.parts.length} elements (${listIds(c.parts)}) in group ${c.id}`
+                : `- ${c.type} id ${c.id}${c.text ? ` "${c.text.slice(0, 80)}"` : ""}`,
             ),
             "",
             "Look at the picture: fix overlaps, cut-off labels and crossing arrows with update_elements.",
@@ -814,46 +538,26 @@ module.exports = function createConnector({
     },
 
     update_elements: async (args) => {
-      if (!Array.isArray(args.updates) || !args.updates.length)
-        throw new boards.LookupError("Give at least one update.");
+      if (!Array.isArray(args.updates) || !args.updates.length) throw new boards.LookupError("Give at least one update.");
       return edit(args, () => ({ update: args.updates }), {
-        describeResult: (r) => [
-          "## Changed",
-          ...(r.updated.length ? idLines(r.updated) : ["- (nothing)"]),
-        ],
+        describeResult: (r) => ["## Changed", ...(r.updated.length ? idLines(r.updated) : ["- (nothing)"])],
       });
     },
 
     delete_elements: async (args) => {
-      if (!Array.isArray(args.ids) || !args.ids.length)
-        throw new boards.LookupError("Give at least one id.");
+      if (!Array.isArray(args.ids) || !args.ids.length) throw new boards.LookupError("Give at least one id.");
       return edit(args, () => ({ delete: args.ids.map(String) }), {
         frameFor: "before",
-        describeResult: (r) => [
-          "## Deleted",
-          ...(r.deleted.length ? idLines(r.deleted) : ["- (nothing)"]),
-        ],
+        describeResult: (r) => ["## Deleted", ...(r.deleted.length ? idLines(r.deleted) : ["- (nothing)"])],
       });
     },
 
     arrange_elements: async (args) => {
-      if (!Array.isArray(args.ids) || !args.ids.length)
-        throw new boards.LookupError("Give at least one id.");
-      if (!args.align && !args.distribute)
-        throw new boards.LookupError(
-          'Say how to arrange them: "align", "distribute", or both.',
-        );
-      const arrange = {
-        ids: args.ids.map(String),
-        ...pickDefined(args, ["align", "distribute", "gap", "to"]),
-      };
+      if (!Array.isArray(args.ids) || !args.ids.length) throw new boards.LookupError("Give at least one id.");
+      if (!args.align && !args.distribute) throw new boards.LookupError('Say how to arrange them: "align", "distribute", or both.');
+      const arrange = { ids: args.ids.map(String), ...pickDefined(args, ["align", "distribute", "gap", "to"]) };
       return edit(args, () => ({ arrange }), {
-        describeResult: (r) => [
-          "## Moved",
-          ...(r.updated.length
-            ? idLines(r.updated)
-            : ["- (nothing: they were already in place)"]),
-        ],
+        describeResult: (r) => ["## Moved", ...(r.updated.length ? idLines(r.updated) : ["- (nothing: they were already in place)"])],
       });
     },
 
@@ -861,14 +565,8 @@ module.exports = function createConnector({
       const id = String(file_id || "").trim();
       const file = await loadImage(id, null);
       if (!file) throw new boards.LookupError(`No image with file_id ${id}.`);
-      const fitted = await fitImage(
-        file,
-        Math.min(3000, Math.max(400, Number(max_size) || 2000)),
-      );
-      if (!fitted)
-        throw new boards.LookupError(
-          `Image ${id} is too large to send, and the server can't scale it down.`,
-        );
+      const fitted = await fitImage(file, Math.min(3000, Math.max(400, Number(max_size) || 2000)));
+      if (!fitted) throw new boards.LookupError(`Image ${id} is too large to send, and the server can't scale it down.`);
       return [imageContent(fitted.dataURL, fitted.mimeType)];
     },
   };
@@ -879,15 +577,8 @@ module.exports = function createConnector({
     // (never edits, nor counts as Claude looking)
     tools.view_images = async (args) => {
       const { board, frame, include_images, max_size, file_id } = args;
-      const content = file_id
-        ? await tools.get_image({ file_id, max_size })
-        : await tools.get_frame(
-            { board, frame, include_images, max_size },
-            { look: false },
-          );
-      const images = content
-        .filter((c) => c.type === "image")
-        .map(({ mimeType, data }) => ({ mimeType, data }));
+      const content = file_id ? await tools.get_image({ file_id, max_size }) : await tools.get_frame({ board, frame, include_images, max_size }, { look: false });
+      const images = content.filter((c) => c.type === "image").map(({ mimeType, data }) => ({ mimeType, data }));
       return {
         content: [text(`${images.length} image(s) for the whiteboard view.`)],
         structuredContent: { images },
@@ -897,37 +588,23 @@ module.exports = function createConnector({
 
   // --- JSON-RPC --------------------------------------------------------------
 
-  const rpcError = (id, code, message) => ({
-    jsonrpc: "2.0",
-    id: id ?? null,
-    error: { code, message },
-  });
+  const rpcError = (id, code, message) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 
   const dispatch = async (msg) => {
     if (!msg || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
       return rpcError(msg && msg.id, -32600, "Invalid request");
     }
     const isNotification = msg.id === undefined || msg.id === null;
-    const reply = (result) =>
-      isNotification ? null : { jsonrpc: "2.0", id: msg.id, result };
+    const reply = (result) => (isNotification ? null : { jsonrpc: "2.0", id: msg.id, result });
     const params = msg.params || {};
 
     switch (msg.method) {
       case "initialize": {
         const asked = params.protocolVersion;
         return reply({
-          protocolVersion: PROTOCOL_VERSIONS.includes(asked)
-            ? asked
-            : PROTOCOL_VERSIONS[0],
-          capabilities: {
-            tools: { listChanged: false },
-            ...(view ? { resources: { listChanged: false } } : {}),
-          },
-          serverInfo: {
-            name: "whiteboard",
-            title: "Whiteboard",
-            version: "1.0.0",
-          },
+          protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
+          capabilities: { tools: { listChanged: false }, ...(view ? { resources: { listChanged: false } } : {}) },
+          serverInfo: { name: "whiteboard", title: "Whiteboard", version: "1.0.0" },
           instructions: INSTRUCTIONS,
         });
       }
@@ -937,53 +614,25 @@ module.exports = function createConnector({
         return reply({ tools: toolList });
       case "resources/list":
         return reply({
-          resources: view
-            ? [
-                {
-                  uri: view.uri,
-                  name: "frame-view",
-                  title: "Whiteboard frame view",
-                  mimeType: view.mimeType,
-                },
-              ]
-            : [],
+          resources: view ? [{ uri: view.uri, name: "frame-view", title: "Whiteboard frame view", mimeType: view.mimeType }] : [],
         });
       case "resources/templates/list":
         return reply({ resourceTemplates: [] });
       case "resources/read": {
-        if (!view || params.uri !== view.uri)
-          return rpcError(msg.id, -32002, `Resource not found: ${params.uri}`);
+        if (!view || params.uri !== view.uri) return rpcError(msg.id, -32002, `Resource not found: ${params.uri}`);
         return reply({
-          contents: [
-            {
-              uri: view.uri,
-              mimeType: view.mimeType,
-              text: view.html,
-              _meta: { ui: { prefersBorder: true } },
-            },
-          ],
+          contents: [{ uri: view.uri, mimeType: view.mimeType, text: view.html, _meta: { ui: { prefersBorder: true } } }],
         });
       }
       case "tools/call": {
         const tool = tools[params.name];
-        if (!tool)
-          return rpcError(msg.id, -32602, `Unknown tool: ${params.name}`);
+        if (!tool) return rpcError(msg.id, -32602, `Unknown tool: ${params.name}`);
         try {
           const result = await tool(params.arguments || {});
           return reply(Array.isArray(result) ? { content: result } : result);
         } catch (e) {
-          if (!(e instanceof boards.LookupError))
-            console.error(`tool ${params.name} failed:`, e.stack || e.message);
-          return reply({
-            content: [
-              text(
-                e instanceof boards.LookupError
-                  ? e.message
-                  : `Something went wrong on the server: ${e.message}`,
-              ),
-            ],
-            isError: true,
-          });
+          if (!(e instanceof boards.LookupError)) console.error(`tool ${params.name} failed:`, e.stack || e.message);
+          return reply({ content: [text(e instanceof boards.LookupError ? e.message : `Something went wrong on the server: ${e.message}`)], isError: true });
         }
       }
       default:
@@ -1029,26 +678,16 @@ module.exports = function createConnector({
       return res.end(JSON.stringify(rpcError(null, -32700, "Parse error")));
     }
     const batch = Array.isArray(body);
-    const replies = (
-      await Promise.all((batch ? body : [body]).map(dispatch))
-    ).filter(Boolean);
+    const replies = (await Promise.all((batch ? body : [body]).map(dispatch))).filter(Boolean);
     if (!replies.length) {
       res.writeHead(202, CORS);
       return res.end();
     }
-    res.writeHead(200, {
-      "Content-Type": "application/json",
-      "Cache-Control": "no-store",
-      ...CORS,
-    });
+    res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store", ...CORS });
     res.end(JSON.stringify(batch ? replies : replies[0]));
   };
 
-  const handles = (p) =>
-    p === "/mcp" ||
-    p.startsWith("/oauth/") ||
-    p.startsWith("/.well-known/oauth-") ||
-    p === "/.well-known/openid-configuration";
+  const handles = (p) => p === "/mcp" || p.startsWith("/oauth/") || p.startsWith("/.well-known/oauth-") || p === "/.well-known/openid-configuration";
 
   const handle = async (req, res, url) => {
     if (req.method === "OPTIONS") {
