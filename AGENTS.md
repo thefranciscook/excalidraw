@@ -13,16 +13,11 @@ Anyone can read this repo and its whole git history. Everything sensitive stays 
 - Keep `whiteboard-sync/.gitignore` covering anything new that is written at runtime or holds a secret.
 - Before committing, check the diff for the above. A secret that was pushed is leaked even if a later commit removes it: say so, so it can be rotated.
 
-# Deploying
+# After every commit to master
 
-Every push to `master` (a direct push or a merged pull request) deploys itself: `.github/workflows/deploy.yml` tests, builds, updates the server and uploads the app. See "Deployment" in `whiteboard-sync/README.md`. So only push to `master` what may go live.
+The app is deployed by a separate agent on the VPS, which only knows what it's told. After every commit that lands on `master` (a direct push or a merged pull request), give the user a prompt to pass to that deploy agent, saying how to update the app for that commit.
 
-After a push to `master`, check that the Deploy workflow succeeded, and tell the user whether it's live.
-
-Some things on the VPS aren't deployed by it: environment variables, the Caddyfile, system packages, and the installed copy of `whiteboard-sync/deploy/update-server.sh`. When a change needs one of these, give the user a prompt for the agent on the VPS:
-
-- Give it before the change goes to `master`, unless it has to be done after.
 - Put the prompt in the chat, in a code block the user can copy. Never commit it to the repo.
-- Make it complete on its own: the steps in order, any new or changed environment variables by name, any Caddy change, and how to check that it worked.
+- Make it complete on its own: the commit on `master` to deploy, the steps in order (for example `rebuild.sh`, `npm install` in `whiteboard-sync` when its dependencies changed, restarting `server.js`), any new or changed environment variables by name, any Caddy change, and how to check that it worked.
+- Say when a step isn't needed (a docs-only commit needs no deploy), rather than leaving the prompt out.
 - Follow "This repo is public" in the prompt too: name variables and use placeholders, never real values.
-- The logs of the workflow are public as well: nothing that runs in it may print secrets, board ids or the server's log.
