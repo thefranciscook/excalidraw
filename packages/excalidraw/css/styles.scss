@@ -152,6 +152,28 @@ body.excalidraw-cursor-resize * {
     > .excalidraw-wysiwyg-mirror ~ textarea::selection {
       background-color: rgba(105, 101, 219, 0.3);
     }
+
+    // with parts of other sizes, the textarea's text isn't where the shown
+    // one is: the mirror shows the caret and the selection as well
+    > .excalidraw-wysiwyg-mirror ~ textarea.excalidraw-wysiwyg--scaled {
+      caret-color: transparent;
+
+      &::selection {
+        background-color: transparent;
+      }
+    }
+
+    .excalidraw-wysiwyg-selection {
+      position: absolute;
+      background-color: rgba(105, 101, 219, 0.3);
+    }
+
+    .excalidraw-wysiwyg-caret {
+      position: absolute;
+      width: 1px;
+      background-color: currentColor;
+      animation: excalidraw-wysiwyg-caret-blink 1.06s step-end infinite;
+    }
   }
 
   &__embeddable {
@@ -1084,5 +1106,11 @@ body.excalidraw-cursor-resize * {
     font-weight: 700;
     letter-spacing: 0.6px;
     font-family: "Assistant";
+  }
+}
+
+@keyframes excalidraw-wysiwyg-caret-blink {
+  50% {
+    opacity: 0;
   }
 }

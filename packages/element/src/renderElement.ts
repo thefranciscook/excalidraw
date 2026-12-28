@@ -59,7 +59,8 @@ import {
   getBoundTextMaxWidth,
 } from "./textElement";
 import { getTextLinkIconLines } from "./textLinkIcons";
-import { getLineHeightInPx } from "./textMeasurements";
+import { getScaledTextLayout } from "./textLayout";
+import { getLineHeightInPx, getScaledFont } from "./textMeasurements";
 import {
   BOLD_STROKE_RATIO,
   getStyledLines,
@@ -117,7 +118,13 @@ const getCanvasPadding = (element: ExcalidrawElement) => {
     case "freedraw":
       return element.strokeWidth * 12;
     case "text":
-      return element.fontSize / 2;
+      return (
+        (element.fontSize / 2) *
+        Math.max(
+          1,
+          ...(element.textStyles ?? []).map(({ scale }) => scale ?? 1),
+        )
+      );
     case "arrow":
       if (element.endArrowhead || element.endArrowhead) {
         return 40;
@@ -730,25 +737,28 @@ const drawElementOnCanvas = (
           // formatted runs, and the icons after addresses (bidi text is drawn
           // as a whole, unformatted)
           const styledLines = rtl ? null : getStyledLines(element);
+          const layout = rtl
+            ? null
+            : getScaledTextLayout(element, renderConfig.renderEnvironment);
 
           for (let index = 0; index < lines.length; index++) {
             const runs = styledLines?.[index];
+            const scaledLine = layout?.lines[index];
+            const y = scaledLine
+              ? scaledLine.top + verticalOffset * scaledLine.scale
+              : index * lineHeightPx + verticalOffset;
             if (runs && isStyledLine(runs)) {
               drawStyledTextLine(
                 context,
                 runs,
                 element,
                 horizontalOffset,
-                index * lineHeightPx + verticalOffset,
+                y,
                 renderConfig.theme === THEME.DARK,
               );
               continue;
             }
-            context.fillText(
-              lines[index],
-              horizontalOffset,
-              index * lineHeightPx + verticalOffset,
-            );
+            context.fillText(lines[index], horizontalOffset, y);
           }
         });
         if (shouldTemporarilyAttach) {
@@ -763,8 +773,8 @@ const drawElementOnCanvas = (
 
 /**
  * Draws a line of formatted runs, positioned as `fillText` would position
- * the whole line with the element's alignment. All formatting keeps glyph
- * advances, so the runs sit exactly where the plain line's glyphs would.
+ * the whole line with the element's alignment. All formatting but sizes keeps
+ * glyph advances, so the runs sit exactly where the plain line's glyphs would.
  */
 const drawStyledTextLine = (
   context: CanvasRenderingContext2D,
@@ -774,32 +784,44 @@ const drawStyledTextLine = (
   y: number,
   isDarkMode: boolean,
 ) => {
-  const font = context.font;
+  context.save();
+
   const textColor = context.fillStyle;
-  const lineText = runs.map((run) => run.text).join("");
-  const lineWidth = context.measureText(lineText).width;
+  const getFont = (scale = 1) => getScaledFont(getFontString(element), scale);
+
+  // where each run starts and ends in the line: measured with the regular
+  // font, along with those before it that are of the same size, as the line
+  // was laid out
+  let lineWidth = 0;
+  let sameSizeStart = 0;
+  let sameSizeText = "";
+  const extents = runs.map((run, index) => {
+    if (index && run.scale !== runs[index - 1].scale) {
+      sameSizeStart = lineWidth;
+      sameSizeText = "";
+    }
+    context.font = getFont(run.scale);
+    sameSizeText += run.text;
+    const start = lineWidth;
+    lineWidth = sameSizeStart + context.measureText(sameSizeText).width;
+    return [start, lineWidth];
+  });
   const startX =
     element.textAlign === "center"
       ? alignOffset - lineWidth / 2
       : element.textAlign === "right"
       ? alignOffset - lineWidth
       : alignOffset;
-  const { offset: underlineOffset, thickness: underlineThickness } =
-    getUnderlineMetrics(element.fontSize);
-  const { offset: strikeOffset, thickness: strikeThickness } =
-    getStrikethroughMetrics(element.fontSize);
 
-  context.save();
   context.textAlign = "left";
-  context.lineWidth = element.fontSize * BOLD_STROKE_RATIO;
   context.lineJoin = "round";
 
-  let prefix = "";
-  for (const run of runs) {
-    // measure with the regular font, as the line was laid out
-    context.font = font;
-    const x = startX + (prefix ? context.measureText(prefix).width : 0);
-    const nextPrefix = prefix + run.text;
+  for (const [index, run] of runs.entries()) {
+    const x = startX + extents[index][0];
+    const endX = startX + extents[index][1];
+    const fontSize = element.fontSize * (run.scale ?? 1);
+    context.font = getFont(run.scale);
+    context.lineWidth = fontSize * BOLD_STROKE_RATIO;
 
     context.fillStyle = run.color
       ? applyDarkModeFilter(run.color, isDarkMode)
@@ -810,8 +832,8 @@ const drawStyledTextLine = (
       const { lines, lineWidth } = getTextLinkIconLines(
         x,
         y,
-        startX + context.measureText(nextPrefix).width - x,
-        element.fontSize,
+        endX - x,
+        fontSize,
       );
       context.save();
       context.lineWidth = lineWidth;
@@ -823,12 +845,14 @@ const drawStyledTextLine = (
       }
       context.stroke();
       context.restore();
-      prefix = nextPrefix;
       continue;
     }
 
     if (run.underline || run.strikethrough) {
-      const endX = startX + context.measureText(nextPrefix).width;
+      const { offset: underlineOffset, thickness: underlineThickness } =
+        getUnderlineMetrics(fontSize);
+      const { offset: strikeOffset, thickness: strikeThickness } =
+        getStrikethroughMetrics(fontSize);
       if (run.underline) {
         context.fillRect(x, y + underlineOffset, endX - x, underlineThickness);
       }
@@ -843,14 +867,12 @@ const drawStyledTextLine = (
     }
 
     if (run.italic) {
-      context.font = `italic ${font}`;
+      context.font = `italic ${getFont(run.scale)}`;
     }
     if (run.bold) {
       context.strokeText(run.text, x, y);
     }
     context.fillText(run.text, x, y);
-
-    prefix = nextPrefix;
   }
 
   context.restore();

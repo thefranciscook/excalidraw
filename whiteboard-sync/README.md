@@ -55,7 +55,7 @@ A board can be open in several places at once: your browser tabs and devices, an
 - A note is 250 px wide, or as wide as two, three, … notes with the 30 px gaps between them (530, 810, …). Drawing or resizing one goes to the nearest of these; its height is free. Notes from before this keep their width until they're resized.
 - A note shows who added it in its bottom right corner, unless that's you: "Claude", the label of an edit link, or "Guest" for an edit link without one. Only the server sets this (`stampAuthors` in `scene.js`), so nobody can sign as someone else. When the server starts, notes from before this get theirs from the board's journal.
 - Long web addresses in texts are shown shortened, with an arrow behind each that opens it. The text itself keeps the whole address, which is what you see while you edit it. There, Ctrl/Cmd+click opens an address.
-- A color picked while a part of a text is selected in the editor colors just that part. With nothing or everything selected, it's the whole text's. Picking one for a note or text that's selected as a whole also replaces the colors of its parts.
+- A color or font size picked while a part of a text is selected in the editor is for just that part. With nothing or everything selected, it's for the whole text. A part's size is relative to the text's, so both change together when a note shrinks its text to fit. Picking one for a note or text that's selected as a whole also replaces the colors of its parts.
 - The "List" button (Ctrl/Cmd+Shift+8) makes the lines selected in the text editor a bulleted list, or not one anymore. With a note or text selected, it takes all of its lines.
 
 ## Messages on a board
@@ -140,7 +140,7 @@ Claude gets these tools:
   - `path`: SVG path data (Bézier curves, arcs), flattened into lines and filled polygons (`render/vector.ts`);
   - `svg`: SVG markup or a link to one, turned into editable rectangles, ellipses, lines, polygons and texts, grouped (`render/svgImport.ts`). Gradients become one color; filters, masks and bitmaps inside are left out;
   - `image`: a PNG, JPEG, GIF, WebP or SVG picture from a link, a data URL or SVG markup, or an image already on the board;
-  - text: bold, italic, underline and strikethrough (all of it or parts; `~~text~~` is struck through), colors of parts, line height, any font size, all of Excalidraw's fonts, and fixed-width text boxes that wrap;
+  - text: bold, italic, underline and strikethrough (all of it or parts; `~~text~~` is struck through), colors and sizes of parts, line height, any font size, all of Excalidraw's fonts, and fixed-width text boxes that wrap;
   - groups (`group`) and a place in the stacking order (`z`, `above`, `below`).
 - `update_elements`: moves, resizes, restyles, relabels, regroups and restacks elements by id. A group id stands for all its elements, and moves them as one. Bound arrows follow, and a frame takes its contents along.
 - `delete_elements`: deletes elements with their labels (a frame with its contents, a group id all of its elements).

@@ -6,12 +6,14 @@ import {
   getStyledRuns,
   getTextColor,
   getTextColorsReset,
+  getTextScale,
   getTextStyleAt,
   isRangeStyled,
   normalizeTextStyles,
   parseMarkdownStrikethrough,
   remapTextStyles,
   setTextColor,
+  setTextScale,
   setTextStyle,
   spliceTextStyles,
   toggleTextStyle,
@@ -334,5 +336,54 @@ describe("colors of parts of a text", () => {
     expect(reset([{ start: 0, end: 3, bold: true, color: RED }])).toEqual({
       textStyles: [{ start: 0, end: 3, bold: true }],
     });
+  });
+});
+
+describe("sizes of parts of a text", () => {
+  it("go with the other formatting", () => {
+    let ranges = setTextScale(
+      [{ start: 0, end: 5, bold: true, color: "red" }],
+      3,
+      8,
+      1.8,
+      9,
+    );
+    expect(ranges).toEqual([
+      { start: 0, end: 3, bold: true, color: "red" },
+      { start: 3, end: 5, bold: true, color: "red", scale: 1.8 },
+      { start: 5, end: 8, scale: 1.8 },
+    ]);
+    expect(getTextScale(ranges, 3, 8)).toBe(1.8);
+    expect(getTextScale(ranges, 0, 3)).toBe(1);
+    expect(getTextScale(ranges, 0, 4)).toBeNull();
+    ranges = setTextColor(ranges, 0, 9, null, 9);
+    ranges = setTextStyle(ranges, 0, 9, "bold", false, 9);
+    expect(ranges).toEqual([{ start: 3, end: 8, scale: 1.8 }]);
+    expect(setTextScale(ranges, 0, 9, 1, 9)).toBeUndefined();
+  });
+
+  it("are checked in data from elsewhere", () => {
+    const normalize = (scale: unknown) =>
+      normalizeTextStyles([{ start: 0, end: 2, scale }], 5);
+    expect(normalize(1.5)).toEqual([{ start: 0, end: 2, scale: 1.5 }]);
+    expect(normalize(1000)).toEqual([{ start: 0, end: 2, scale: 8 }]);
+    for (const scale of [1, 0, -1, NaN, Infinity, "2", null]) {
+      expect(normalize(scale)).toBeUndefined();
+    }
+  });
+
+  it("end with the line, for a line added after it", () => {
+    const heading = [{ start: 0, end: 5, scale: 2 }];
+    const entered = remapTextStyles(heading, "Title", "Title\n", 6);
+    const typed = remapTextStyles(entered, "Title\n", "Title\na", 7);
+    expect(typed).toEqual([{ start: 0, end: 6, scale: 2 }]);
+    // (a paragraph)
+    expect(remapTextStyles(heading, "Title", "Title\n\n", 7)).toEqual([
+      { start: 0, end: 6, scale: 2 },
+    ]);
+    // but not when typed in the line
+    expect(remapTextStyles(heading, "Title", "Titles", 6)).toEqual([
+      { start: 0, end: 6, scale: 2 },
+    ]);
   });
 });

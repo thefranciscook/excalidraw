@@ -44,10 +44,10 @@ import {
 } from "./textElement";
 import {
   getMinTextElementWidth,
-  measureText,
   getApproxMinLineWidth,
   getApproxMinLineHeight,
 } from "./textMeasurements";
+import { measureShownText } from "./textLayout";
 import { getShownText } from "./textLinks";
 
 import {
@@ -395,10 +395,10 @@ export const resizeSingleTextElement = (
       Math.abs(newWidth),
       renderEnvironment,
     );
-    const metrics = measureText(
+    const metrics = measureShownText(
+      element,
       text,
-      getFontString(element),
-      element.lineHeight,
+      element.originalText,
       renderEnvironment,
     );
 

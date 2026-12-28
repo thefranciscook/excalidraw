@@ -28,7 +28,10 @@ import {
   redrawTextBoundingBox,
   remapTextStyles,
   Scene,
+  MAX_TEXT_SCALE,
+  MIN_TEXT_SCALE,
   setTextColor,
+  setTextScale,
   setTextStyle,
   snapStickyNoteWidth,
   syncInvalidIndices,
@@ -229,7 +232,8 @@ const hasTextStyleProps = (src: Json | undefined) =>
  * Bold/italic/underline/strikethrough for a text: {"bold": true} for all of
  * it, and "styles": [{"start", "end"} or {"text": "…"}, with "bold"/"italic"/
  * "underline"/"strikethrough" true or false] for parts (a "text" styles each
- * occurrence), and "color" for the color of a part (null: the text's own).
+ * occurrence), and "color" for the color of a part (null: the text's own),
+ * and "scale" for its size, relative to the rest of the text (1: the same).
  */
 const applyTextStyleProps = (
   current: readonly TextStyleRange[] | undefined,
@@ -247,7 +251,7 @@ const applyTextStyleProps = (
   if (props.styles !== undefined) {
     if (!Array.isArray(props.styles)) {
       throw new OpsError(
-        '"styles" must be a list of {start, end} or {text} with bold/italic/underline/strikethrough/color.',
+        '"styles" must be a list of {start, end} or {text} with bold/italic/underline/strikethrough/color/scale.',
       );
     }
     for (const r of props.styles) {
@@ -275,7 +279,23 @@ const applyTextStyleProps = (
           'Each of "styles" needs "text", or "start" and "end".',
         );
       }
+      if (
+        r.scale !== undefined &&
+        r.scale !== null &&
+        !(
+          typeof r.scale === "number" &&
+          r.scale >= MIN_TEXT_SCALE &&
+          r.scale <= MAX_TEXT_SCALE
+        )
+      ) {
+        throw new OpsError(
+          `"scale" must be a number from ${MIN_TEXT_SCALE} to ${MAX_TEXT_SCALE}: the part's size relative to the rest of the text.`,
+        );
+      }
       for (const [start, end] of spans) {
+        if (r.scale !== undefined) {
+          ranges = setTextScale(ranges, start, end, r.scale ?? 1, length);
+        }
         for (const style of TEXT_STYLE_NAMES) {
           if (typeof r[style] === "boolean") {
             ranges = setTextStyle(ranges, start, end, style, r[style], length);

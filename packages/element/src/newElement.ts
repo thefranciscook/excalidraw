@@ -29,8 +29,10 @@ import {
   normalizeStickyNoteStrokeColor,
 } from "./stickyNote";
 import { getBoundTextMaxWidth } from "./textElement";
+import { measureShownText } from "./textLayout";
 import { getShownText, hasTextLinks } from "./textLinks";
 import { normalizeText, measureText } from "./textMeasurements";
+import { getTextScales } from "./textStyles";
 
 import { isLineElement } from "./typeChecks";
 
@@ -398,6 +400,7 @@ const getAdjustedDimensions = (
   element: ExcalidrawTextElement,
   elementsMap: ElementsMap,
   nextText: string,
+  nextOriginalText: string,
   /** the width the text is to take regardless of its content */
   nextFixedWidth?: number,
   renderEnvironment?: RenderEnvironment,
@@ -407,10 +410,10 @@ const getAdjustedDimensions = (
   width: number;
   height: number;
 } => {
-  let { width: nextWidth, height: nextHeight } = measureText(
+  let { width: nextWidth, height: nextHeight } = measureShownText(
+    element,
     nextText,
-    getFontString(element),
-    element.lineHeight,
+    nextOriginalText,
     renderEnvironment,
   );
 
@@ -430,10 +433,10 @@ const getAdjustedDimensions = (
     !element.containerId &&
     element.autoResize
   ) {
-    const prevMetrics = measureText(
+    const prevMetrics = measureShownText(
+      element,
       element.text,
-      getFontString(element),
-      element.lineHeight,
+      element.originalText,
       renderEnvironment,
     );
     const offsets = getTextElementPositionOffsets(element, {
@@ -541,7 +544,10 @@ export const refreshTextDimensions = (
   textElement: ExcalidrawTextElement,
   container: ExcalidrawTextContainer | null,
   elementsMap: ElementsMap,
-  /** the unwrapped text; defaults to the text's current one */
+  /**
+   * the unwrapped text; defaults to the text's current one (whose
+   * `textStyles` are to be this one's)
+   */
   originalText?: string,
   /**
    * For a free text that grows with its content (`autoResize`): the widest
@@ -558,7 +564,8 @@ export const refreshTextDimensions = (
   const font = getFontString(textElement);
   const source =
     originalText ??
-    (hasTextLinks(textElement.originalText)
+    (hasTextLinks(textElement.originalText) ||
+    getTextScales(textElement.textStyles, textElement.originalText)
       ? textElement.originalText
       : textElement.text);
   let text = getShownText(
@@ -575,7 +582,7 @@ export const refreshTextDimensions = (
     textElement.width <= maxWidth
   ) {
     if (
-      measureText(text, font, textElement.lineHeight, renderEnvironment).width >
+      measureShownText(textElement, text, source, renderEnvironment).width >
       maxWidth
     ) {
       const wrappedText = getShownText(
@@ -592,6 +599,7 @@ export const refreshTextDimensions = (
           textElement,
           elementsMap,
           wrappedText,
+          source,
           maxWidth,
           renderEnvironment,
         ),
@@ -613,6 +621,7 @@ export const refreshTextDimensions = (
     textElement,
     elementsMap,
     text,
+    source,
     undefined,
     renderEnvironment,
   );

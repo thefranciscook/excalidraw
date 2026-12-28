@@ -1,8 +1,14 @@
 import { isDevEnv, isTestEnv } from "@excalidraw/common";
 
-import { charWidth, getLineWidth } from "./textMeasurements";
+import {
+  charWidth,
+  getLineWidth,
+  getScaledFont,
+  getScaledLineWidth,
+} from "./textMeasurements";
 
 import type { RenderEnvironment } from "./renderEnvironment";
+import type { TextScales } from "./textMeasurements";
 import type { FontString } from "./types";
 
 /**
@@ -407,16 +413,22 @@ export const wrapText = (
   font: FontString,
   maxWidth: number,
   env?: RenderEnvironment,
+  /** sizes of the characters, if parts of the text have their own */
+  scales?: TextScales | null,
 ): string => {
+  let lineStart = 0;
   return text
     .split("\n")
-    .map(
-      (line) =>
-        wrapIndentedLine(line, font, maxWidth, env) ??
-        getWrappedTextLines(line, font, maxWidth, env)
+    .map((line) => {
+      const lineScales = scales?.subarray(lineStart, lineStart + line.length);
+      lineStart += line.length + 1;
+      return (
+        wrapIndentedLine(line, font, maxWidth, env, lineScales) ??
+        getWrappedTextLines(line, font, maxWidth, env, lineScales)
           .map((wrappedLine) => wrappedLine.text)
-          .join("\n"),
-    )
+          .join("\n")
+      );
+    })
     .join("\n");
 };
 
@@ -444,17 +456,18 @@ const wrapIndentedLine = (
   font: FontString,
   maxWidth: number,
   env?: RenderEnvironment,
+  scales?: TextScales | null,
 ): string | null => {
   const prefix = line.match(INDENT_PREFIX_REGEX)?.[0];
   if (
     !prefix ||
     !Number.isFinite(maxWidth) ||
-    getLineWidth(line, font, env) <= maxWidth
+    getScaledLineWidth(line, font, env, scales, 0) <= maxWidth
   ) {
     return null;
   }
 
-  const prefixWidth = getLineWidth(prefix, font, env);
+  const prefixWidth = getScaledLineWidth(prefix, font, env, scales, 0);
   const spaceWidth = charWidth.calculate(" ", font, env);
   // too narrow to leave the text room next to the indent
   if (!spaceWidth || prefixWidth > maxWidth / 2) {
@@ -470,6 +483,7 @@ const wrapIndentedLine = (
     font,
     contentMaxWidth,
     env,
+    scales?.subarray(prefix.length),
   )
     .map((wrappedLine, index) => (index ? indent : prefix) + wrappedLine.text)
     .join("\n");
@@ -519,6 +533,8 @@ export const getWrappedTextLines = (
   font: FontString,
   maxWidth: number,
   env?: RenderEnvironment,
+  /** sizes of the characters, if parts of the text have their own */
+  scales?: TextScales | null,
 ): WrappedTextLine[] => {
   // if maxWidth is not finite or NaN which can happen in case of bugs in
   // computation, we need to make sure we don't continue as we'll end up
@@ -531,7 +547,13 @@ export const getWrappedTextLines = (
   let offset = 0;
 
   for (const originalLine of text.split("\n")) {
-    const originalLineWidth = getLineWidth(originalLine, font, env);
+    const originalLineWidth = getScaledLineWidth(
+      originalLine,
+      font,
+      env,
+      scales,
+      offset,
+    );
 
     if (originalLineWidth <= maxWidth) {
       lines.push({
@@ -540,7 +562,9 @@ export const getWrappedTextLines = (
         end: offset + originalLine.length,
       });
     } else {
-      lines.push(...wrapLine(originalLine, font, maxWidth, offset, env));
+      lines.push(
+        ...wrapLine(originalLine, font, maxWidth, offset, env, scales),
+      );
     }
 
     offset += originalLine.length + 1;
@@ -573,6 +597,15 @@ const joinLinkTokens = (tokens: string[]) => {
   return joined;
 };
 
+const getCharWidth = (
+  char: string,
+  font: FontString,
+  env: RenderEnvironment | undefined,
+  scales: TextScales | null | undefined,
+  /** its offset in `scales` */
+  index: number,
+) => charWidth.calculate(char, getScaledFont(font, scales?.[index] || 1), env);
+
 /**
  * Wraps a single hard line into one or more visual lines.
  *
@@ -585,6 +618,7 @@ const wrapLine = (
   maxWidth: number,
   lineStart: number,
   env?: RenderEnvironment,
+  scales?: TextScales | null,
 ): WrappedTextLine[] => {
   const lines: WrappedTextLine[] = [];
   const tokens = joinLinkTokens(parseTokens(line));
@@ -605,8 +639,14 @@ const wrapLine = (
 
     // cache single codepoint whitespace, CJK or emoji width calc. as kerning should not apply here
     const testLineWidth = isSingleCharacter(token)
-      ? currentLineWidth + charWidth.calculate(token, font, env)
-      : getLineWidth(testLine, font, env);
+      ? currentLineWidth + getCharWidth(token, font, env, scales, tokenStart)
+      : getScaledLineWidth(
+          testLine,
+          font,
+          env,
+          scales,
+          currentLine ? currentLineStart : tokenStart,
+        );
 
     // build up the current line, skipping length check for possibly trailing whitespaces
     if (/\s/.test(token) || testLineWidth <= maxWidth) {
@@ -623,7 +663,14 @@ const wrapLine = (
 
     // current line is empty => just the token (word) is longer than `maxWidth` and needs to be wrapped
     if (!currentLine) {
-      const wrappedWord = wrapWord(token, font, maxWidth, tokenStart, env);
+      const wrappedWord = wrapWord(
+        token,
+        font,
+        maxWidth,
+        tokenStart,
+        env,
+        scales,
+      );
       const trailingLine = wrappedWord[wrappedWord.length - 1] ?? {
         text: "",
         start: tokenStart,
@@ -637,7 +684,13 @@ const wrapLine = (
       currentLine = trailingLine.text;
       currentLineStart = trailingLine.start;
       currentLineEnd = trailingLine.end;
-      currentLineWidth = getLineWidth(trailingLine.text, font, env);
+      currentLineWidth = getScaledLineWidth(
+        trailingLine.text,
+        font,
+        env,
+        scales,
+        trailingLine.start,
+      );
       tokenOffset = tokenEnd;
       tokenIndex++;
     } else {
@@ -663,6 +716,7 @@ const wrapLine = (
       font,
       maxWidth,
       env,
+      scales,
     );
     lines.push(trailingLine);
   }
@@ -679,6 +733,7 @@ const wrapWord = (
   maxWidth: number,
   wordStart: number,
   env?: RenderEnvironment,
+  scales?: TextScales | null,
 ): WrappedTextLine[] => {
   // multi-codepoint emojis are already broken apart and shouldn't be broken further
   if (!word.endsWith(TEXT_LINK_ICON) && getEmojiRegex().test(word)) {
@@ -705,7 +760,7 @@ const wrapWord = (
   for (const char of chars) {
     const charStart = offset;
     const charEnd = charStart + char.length;
-    const _charWidth = charWidth.calculate(char, font, env);
+    const _charWidth = getCharWidth(char, font, env, scales, charStart);
     const testLineWidth = currentLineWidth + _charWidth;
 
     if (testLineWidth <= maxWidth) {
@@ -741,7 +796,10 @@ const wrapWord = (
     currentLineStart = charStart - carried.length;
     currentLineEnd = charEnd;
     currentLineWidth =
-      _charWidth + (carried ? charWidth.calculate(carried, font, env) : 0);
+      _charWidth +
+      (carried
+        ? getCharWidth(carried, font, env, scales, currentLineStart)
+        : 0);
     offset = charEnd;
   }
 
@@ -769,8 +827,10 @@ const trimLine = (
   font: FontString,
   maxWidth: number,
   env?: RenderEnvironment,
+  scales?: TextScales | null,
 ): WrappedTextLine => {
-  const shouldTrimWhitespaces = getLineWidth(line, font, env) > maxWidth;
+  const shouldTrimWhitespaces =
+    getScaledLineWidth(line, font, env, scales, start) > maxWidth;
 
   if (!shouldTrimWhitespaces) {
     return {
@@ -787,10 +847,22 @@ const trimLine = (
     "",
   ];
 
-  let trimmedLineWidth = getLineWidth(trimmedLine, font, env);
+  let trimmedLineWidth = getScaledLineWidth(
+    trimmedLine,
+    font,
+    env,
+    scales,
+    start,
+  );
 
   for (const whitespace of Array.from(whitespaces)) {
-    const _charWidth = charWidth.calculate(whitespace, font, env);
+    const _charWidth = getCharWidth(
+      whitespace,
+      font,
+      env,
+      scales,
+      start + trimmedLine.length,
+    );
     const testLineWidth = trimmedLineWidth + _charWidth;
 
     if (testLineWidth > maxWidth) {

@@ -99,6 +99,7 @@ export * from "./store";
 export * from "./stickyNote";
 export * from "./textElement";
 export * from "./textLinkIcons";
+export * from "./textLayout";
 export * from "./textLinks";
 export * from "./textLinksLayout";
 export * from "./textMeasurements";

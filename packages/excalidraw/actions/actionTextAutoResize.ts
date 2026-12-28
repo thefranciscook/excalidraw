@@ -8,7 +8,7 @@ import {
   newElementWith,
   updateBoundElements,
 } from "@excalidraw/element";
-import { measureText } from "@excalidraw/element";
+import { measureShownText } from "@excalidraw/element";
 
 import { isTextElement } from "@excalidraw/element";
 
@@ -56,7 +56,12 @@ export const actionTextAutoResize = register({
       undefined,
       app.renderEnvironment,
     );
-    const metrics = measureText(text, getFontString(target), target.lineHeight);
+    const metrics = measureShownText(
+      target,
+      text,
+      target.originalText,
+      app.renderEnvironment,
+    );
 
     // unwrapping resizes the box, so keep the point the text's alignment pins
     // — otherwise a right-aligned or centred text slides sideways, and one

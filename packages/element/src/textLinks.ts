@@ -1,7 +1,10 @@
 import { charWidth, getLineWidth } from "./textMeasurements";
 import { INDENT_PREFIX_REGEX, TEXT_LINK_ICON, wrapText } from "./textWrapping";
 
+import { getTextScales } from "./textStyles";
+
 import type { RenderEnvironment } from "./renderEnvironment";
+import type { TextScales } from "./textMeasurements";
 import type { ExcalidrawTextElement, FontString } from "./types";
 
 /**
@@ -115,6 +118,7 @@ export const shortenTextLinks = (
   font: FontString,
   maxWidth: number = Infinity,
   env?: RenderEnvironment,
+  scales?: TextScales | null,
 ): string => {
   const links = findTextLinks(originalText);
   if (!links.length) {
@@ -134,7 +138,8 @@ export const shortenTextLinks = (
     const iconWidth = charWidth.calculate(TEXT_LINK_ICON, font, env);
     const fits = (text: string) =>
       lineWidth === Infinity ||
-      getLineWidth(text, font, env) + iconWidth <= lineWidth;
+      (getLineWidth(text, font, env) + iconWidth) * (scales?.[start] || 1) <=
+        lineWidth;
 
     let label = address;
     if (address.length > MAX_SHOWN || !fits(address)) {
@@ -252,6 +257,19 @@ export const mapShownTextToOriginal = (
   return { map, icons };
 };
 
+/** the sizes of the characters of a shown `text` */
+export const mapTextScales = (
+  scales: TextScales,
+  text: string,
+  originalText: string,
+): TextScales =>
+  text === originalText
+    ? scales
+    : Float64Array.from(
+        mapShownTextToOriginal(text, originalText).map,
+        (index) => (index === -1 ? 0 : scales[index]),
+      );
+
 // -----------------------------------------------------------------------------
 // layout
 // -----------------------------------------------------------------------------
@@ -276,17 +294,27 @@ export const setTextLinksExpanded = (
 
 /**
  * What an element shows (its `text`) for an `originalText`: with its addresses
- * shortened, and wrapped at `maxWidth`, if any.
+ * shortened, and wrapped at `maxWidth`, if any. The element's `textStyles` are
+ * those of that `originalText`.
  */
 export const getShownText = (
-  element: Pick<ExcalidrawTextElement, "id">,
+  element: Pick<ExcalidrawTextElement, "id" | "textStyles">,
   originalText: string,
   font: FontString,
   maxWidth?: number,
   env?: RenderEnvironment,
 ): string => {
+  const scales = getTextScales(element.textStyles, originalText);
   const text = expandedTextIds.has(element.id)
     ? originalText
-    : shortenTextLinks(originalText, font, maxWidth, env);
-  return maxWidth === undefined ? text : wrapText(text, font, maxWidth, env);
+    : shortenTextLinks(originalText, font, maxWidth, env, scales);
+  return maxWidth === undefined
+    ? text
+    : wrapText(
+        text,
+        font,
+        maxWidth,
+        env,
+        scales && mapTextScales(scales, text, originalText),
+      );
 };

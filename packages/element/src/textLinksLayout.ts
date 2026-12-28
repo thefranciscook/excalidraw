@@ -8,8 +8,8 @@ import {
   getBoundTextMaxWidth,
   getContainerElement,
 } from "./textElement";
+import { measureShownText } from "./textLayout";
 import { getShownText, hasTextLinks } from "./textLinks";
-import { measureText } from "./textMeasurements";
 import { TEXT_LINK_ICON } from "./textWrapping";
 import { isStickyNoteElement, isTextElement } from "./typeChecks";
 
@@ -108,7 +108,12 @@ export const layoutTextLinks = <T extends ExcalidrawElement>(
       getBoundTextMaxWidth(container, element),
       renderEnvironment,
     );
-    const size = measureText(text, font, element.lineHeight, renderEnvironment);
+    const size = measureShownText(
+      element,
+      text,
+      element.originalText,
+      renderEnvironment,
+    );
     updates.set(element.id, {
       text,
       ...size,

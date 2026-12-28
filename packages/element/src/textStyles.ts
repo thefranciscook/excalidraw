@@ -1,16 +1,21 @@
+import { hasRTLChars } from "@excalidraw/common";
+
 import { mapShownTextToOriginal } from "./textLinks";
 import { TEXT_LINK_ICON } from "./textWrapping";
 
+import type { TextScales } from "./textMeasurements";
 import type { ExcalidrawTextElement, TextStyle, TextStyleRange } from "./types";
 
 /**
- * Bold / italic / underline / strikethrough formatting, and colors, of parts
- * of a text element.
+ * Bold / italic / underline / strikethrough formatting, colors and sizes of
+ * parts of a text element.
  *
- * All styles are rendered without changing glyph advances (bold = fill plus a
+ * All but the sizes are rendered without changing glyph advances (bold = fill plus a
  * thin same-color outline, italic = synthesized oblique, underline and
  * strikethrough = a rule),
- * so text measurement & wrapping stay single-font and unaffected.
+ * so text measurement & wrapping stay single-font and unaffected. Sizes are
+ * relative to the text's own (which a sticky note fits to its text); see
+ * `textLayout.ts` for how such a text is laid out.
  */
 
 /** bold outline width, relative to the font size */
@@ -30,30 +35,63 @@ const STYLE_BITS: Record<TextStyle, number> = {
   strikethrough: 8,
 };
 
-/** the style bits, and above them the color's id (see `getColorId`) */
+/**
+ * The style bits; above them the scale, in thousandths (0: none); and above
+ * that the color's id (see `getColorBits`). 31 bits, so it's never negative.
+ */
 type StyleMask = number;
 
-const COLOR_SHIFT = TEXT_STYLES.length;
-const STYLE_BITS_MASK = (1 << COLOR_SHIFT) - 1;
+const SCALE_SHIFT = TEXT_STYLES.length;
+const SCALE_BITS = 13;
+const COLOR_SHIFT = SCALE_SHIFT + SCALE_BITS;
+const COLOR_BITS = 14;
+const STYLE_FIELD = (1 << SCALE_SHIFT) - 1;
+const SCALE_FIELD = ((1 << SCALE_BITS) - 1) << SCALE_SHIFT;
+const COLOR_FIELD = ((1 << COLOR_BITS) - 1) << COLOR_SHIFT;
+
+/** (what fits the mask) */
+export const MIN_TEXT_SCALE = 0.1;
+export const MAX_TEXT_SCALE = 8;
+
+/** a valid size of a part of a text; `undefined` for the text's own */
+export const normalizeTextScale = (scale: unknown): number | undefined => {
+  if (typeof scale !== "number" || !Number.isFinite(scale) || scale <= 0) {
+    return undefined;
+  }
+  const normalized =
+    Math.round(
+      Math.min(MAX_TEXT_SCALE, Math.max(MIN_TEXT_SCALE, scale)) * 1000,
+    ) / 1000;
+  return normalized === 1 ? undefined : normalized;
+};
+
+const getScaleBits = (scale: number | null | undefined): StyleMask =>
+  Math.round((normalizeTextScale(scale) ?? 0) * 1000) << SCALE_SHIFT;
+
+const getMaskScale = (mask: StyleMask) =>
+  (mask & SCALE_FIELD) >>> SCALE_SHIFT
+    ? ((mask & SCALE_FIELD) >>> SCALE_SHIFT) / 1000
+    : undefined;
 
 /** colors by their id; 0 is none (the text's own color) */
 const COLORS: (string | undefined)[] = [undefined];
 const COLOR_IDS = new Map<string, number>();
 
-const getColorId = (color: string | null | undefined): number => {
+const getColorBits = (color: string | null | undefined): StyleMask => {
   if (!color) {
     return 0;
   }
   let id = COLOR_IDS.get(color);
   if (id === undefined) {
+    if (COLORS.length > COLOR_FIELD >>> COLOR_SHIFT) {
+      // (more colors than any board has)
+      return 0;
+    }
     id = COLORS.push(color) - 1;
     COLOR_IDS.set(color, id);
   }
-  return id;
+  return id << COLOR_SHIFT;
 };
-
-const setMaskColor = (mask: StyleMask, colorId: number): StyleMask =>
-  (mask & STYLE_BITS_MASK) | (colorId << COLOR_SHIFT);
 
 const getMaskColor = (mask: StyleMask) => COLORS[mask >>> COLOR_SHIFT];
 
@@ -71,6 +109,14 @@ export type TextStyleFlags = {
   strikethrough: boolean;
   /** absent if it's the text's own */
   color?: string;
+  /** relative to the text's own; absent if it's that */
+  scale?: number;
+};
+
+const getMaskValues = (mask: StyleMask) => {
+  const color = getMaskColor(mask);
+  const scale = getMaskScale(mask);
+  return { ...(color ? { color } : null), ...(scale ? { scale } : null) };
 };
 
 const maskToFlags = (mask: StyleMask): TextStyleFlags => ({
@@ -78,7 +124,7 @@ const maskToFlags = (mask: StyleMask): TextStyleFlags => ({
   italic: !!(mask & STYLE_BITS.italic),
   underline: !!(mask & STYLE_BITS.underline),
   strikethrough: !!(mask & STYLE_BITS.strikethrough),
-  ...(getMaskColor(mask) ? { color: getMaskColor(mask) } : null),
+  ...getMaskValues(mask),
 });
 
 export const textStyleFlagsToMask = (
@@ -88,7 +134,8 @@ export const textStyleFlagsToMask = (
   (flags?.italic ? STYLE_BITS.italic : 0) |
   (flags?.underline ? STYLE_BITS.underline : 0) |
   (flags?.strikethrough ? STYLE_BITS.strikethrough : 0) |
-  (getColorId(flags?.color) << COLOR_SHIFT);
+  getScaleBits(flags?.scale) |
+  getColorBits(flags?.color);
 
 const rangeToMask = (range: TextStyleRange): StyleMask =>
   textStyleFlagsToMask(range);
@@ -102,11 +149,12 @@ const toMask = (
     const bits = rangeToMask(range);
     const end = Math.min(range.end, length);
     for (let i = Math.max(0, range.start); i < end; i++) {
-      // (ranges only overlap in untrusted data: the last color wins)
+      // (ranges only overlap in untrusted data: the last color and size win)
       mask[i] =
-        bits >>> COLOR_SHIFT
-          ? (mask[i] & STYLE_BITS_MASK) | bits
-          : mask[i] | bits;
+        (mask[i] & STYLE_FIELD) |
+        (bits & SCALE_FIELD ? 0 : mask[i] & SCALE_FIELD) |
+        (bits & COLOR_FIELD ? 0 : mask[i] & COLOR_FIELD) |
+        bits;
     }
   }
   return mask;
@@ -127,7 +175,7 @@ const fromMask = (mask: ArrayLike<number>): TextStyleRange[] => {
           ...(bits & STYLE_BITS.italic ? { italic: true } : null),
           ...(bits & STYLE_BITS.underline ? { underline: true } : null),
           ...(bits & STYLE_BITS.strikethrough ? { strikethrough: true } : null),
-          ...(getMaskColor(bits) ? { color: getMaskColor(bits) } : null),
+          ...getMaskValues(bits),
         });
       }
       start = i;
@@ -242,6 +290,39 @@ export const toggleTextStyle = (
     length,
   );
 
+/** sets the bits of a field for [start, end) */
+const setMaskField = (
+  ranges: readonly TextStyleRange[] | null | undefined,
+  start: number,
+  end: number,
+  field: StyleMask,
+  bits: StyleMask,
+  length: number,
+): TextStyleRange[] | undefined => {
+  const mask = toMask(ranges, length);
+  for (let i = Math.max(0, start); i < Math.min(end, length); i++) {
+    mask[i] = (mask[i] & ~field) | bits;
+  }
+  return toField(fromMask(mask));
+};
+
+/** the bits of a field that [start, end) has, `null` if it has several */
+const getMaskField = (
+  ranges: readonly TextStyleRange[] | null | undefined,
+  start: number,
+  end: number,
+  field: StyleMask,
+): StyleMask | null => {
+  const mask = toMask(ranges, end);
+  const bits = (mask[start] ?? 0) & field;
+  for (let i = start + 1; i < end; i++) {
+    if ((mask[i] & field) !== bits) {
+      return null;
+    }
+  }
+  return bits;
+};
+
 /**
  * Colors [start, end), or gives it the text's own color back (`null`).
  */
@@ -251,14 +332,8 @@ export const setTextColor = (
   end: number,
   color: string | null,
   length: number,
-): TextStyleRange[] | undefined => {
-  const mask = toMask(ranges, length);
-  const colorId = getColorId(color);
-  for (let i = Math.max(0, start); i < Math.min(end, length); i++) {
-    mask[i] = setMaskColor(mask[i], colorId);
-  }
-  return toField(fromMask(mask));
-};
+): TextStyleRange[] | undefined =>
+  setMaskField(ranges, start, end, COLOR_FIELD, getColorBits(color), length);
 
 /**
  * The color [start, end) has: `undefined` if it's the text's own, `null` if
@@ -269,14 +344,48 @@ export const getTextColor = (
   start: number,
   end: number,
 ): string | null | undefined => {
-  const mask = toMask(ranges, end);
-  const color = getMaskColor(mask[start] ?? 0);
-  for (let i = start + 1; i < end; i++) {
-    if (getMaskColor(mask[i]) !== color) {
-      return null;
-    }
+  const bits = getMaskField(ranges, start, end, COLOR_FIELD);
+  return bits === null ? null : getMaskColor(bits);
+};
+
+/** sizes [start, end), relative to the text's own size (1) */
+export const setTextScale = (
+  ranges: readonly TextStyleRange[] | null | undefined,
+  start: number,
+  end: number,
+  scale: number,
+  length: number,
+): TextStyleRange[] | undefined =>
+  setMaskField(ranges, start, end, SCALE_FIELD, getScaleBits(scale), length);
+
+/**
+ * The size of [start, end), relative to the text's own, `null` if there are
+ * several.
+ */
+export const getTextScale = (
+  ranges: readonly TextStyleRange[] | null | undefined,
+  start: number,
+  end: number,
+): number | null => {
+  const bits = getMaskField(ranges, start, end, SCALE_FIELD);
+  return bits === null ? null : getMaskScale(bits) ?? 1;
+};
+
+/**
+ * The sizes of a text's characters, `null` if they're all of its own.
+ * (Bidirectional text only comes in one size: it's laid out as a whole.)
+ */
+export const getTextScales = (
+  ranges: readonly TextStyleRange[] | null | undefined,
+  originalText: string,
+): TextScales | null => {
+  if (!ranges?.some(({ scale }) => scale) || hasRTLChars(originalText)) {
+    return null;
   }
-  return color;
+  return Float64Array.from(
+    toMask(ranges, originalText.length),
+    (mask) => getMaskScale(mask) ?? 1,
+  );
 };
 
 /**
@@ -455,6 +564,34 @@ export const remapTextStyles = (
 
   const { start, deleteCount, insertCount } = edit;
 
+  // a line started after one of another size (a heading) isn't of that size,
+  // nor is an empty one between them
+  if (
+    !insertStyle &&
+    !deleteCount &&
+    start > 0 &&
+    ranges?.some(({ scale }) => scale)
+  ) {
+    const isLineEnd = start === prevText.length || prevText[start] === "\n";
+    if (prevText[start - 1] === "\n") {
+      insertStyle = {
+        ...getTextStyleAt(ranges, start - 1),
+        scale: isLineEnd ? undefined : getTextStyleAt(ranges, start).scale,
+      };
+    } else if (
+      isLineEnd &&
+      /^\n\s+$/.test(nextText.slice(start, start + insertCount))
+    ) {
+      return setTextScale(
+        spliceTextStyles(ranges, prevText.length, edit),
+        start + 1,
+        start + insertCount,
+        1,
+        nextText.length,
+      );
+    }
+  }
+
   if (
     !deleteCount ||
     !insertCount ||
@@ -540,6 +677,10 @@ export const getStyledLines = (
   }
 
   const mask = toMask(textStyles, originalText.length);
+  if (hasRTLChars(originalText)) {
+    // (see `getTextScales`)
+    mask.forEach((bits, index) => (mask[index] = bits & ~SCALE_FIELD));
+  }
   const { map, icons } = mapShownTextToOriginal(text, originalText);
   const iconLinks = new Map(icons.map(({ index, link }) => [index, link]));
 
@@ -569,10 +710,9 @@ export const getStyledLines = (
     const link = iconLinks.get(i);
     if (link) {
       flush();
-      // (in the color of the address)
-      const colorMask =
-        runMask === -1 ? 0 : setMaskColor(0, runMask >>> COLOR_SHIFT);
-      runs.push({ text: char, ...maskToFlags(colorMask), href: link.href });
+      // (of the color and size of the address)
+      const iconMask = runMask === -1 ? 0 : runMask & ~STYLE_FIELD;
+      runs.push({ text: char, ...maskToFlags(iconMask), href: link.href });
       runMask = -1;
       continue;
     }
@@ -595,17 +735,18 @@ export const getStyledLines = (
   return lines;
 };
 
-/** splits (unwrapped) text into runs of the same style */
+/** splits (unwrapped) text, or a part of it, into runs of the same style */
 export const getStyledRuns = (
   text: string,
   ranges: readonly TextStyleRange[] | null | undefined,
+  part: { start: number; end: number } = { start: 0, end: text.length },
 ): StyledRun[] => {
   const mask = toMask(ranges, text.length);
   const runs: StyledRun[] = [];
-  let start = 0;
+  let { start } = part;
 
-  for (let i = 1; i <= text.length; i++) {
-    if (i === text.length || mask[i] !== mask[start]) {
+  for (let i = start + 1; i <= part.end; i++) {
+    if (i === part.end || mask[i] !== mask[start]) {
       runs.push({ text: text.slice(start, i), ...maskToFlags(mask[start]) });
       start = i;
     }
@@ -626,6 +767,7 @@ export const isStyledLine = (runs: readonly StyledRun[]) =>
       run.underline ||
       run.strikethrough ||
       run.color !== undefined ||
+      run.scale !== undefined ||
       run.href !== undefined,
   );
 

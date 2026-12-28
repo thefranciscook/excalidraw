@@ -44,7 +44,7 @@ import {
   updateActiveTool,
 } from "@excalidraw/common";
 
-import { measureText } from "@excalidraw/element";
+import { measureShownText } from "@excalidraw/element";
 
 import { LinearElementEditor } from "@excalidraw/element";
 
@@ -385,10 +385,10 @@ export const adjustBoundTextSize = (
     renderEnvironment,
   );
 
-  let metrics = measureText(
+  let metrics = measureShownText(
+    boundText,
     wrappedText,
-    getFontString(boundText),
-    boundText.lineHeight,
+    boundText.originalText,
     renderEnvironment,
   );
 
@@ -402,10 +402,10 @@ export const adjustBoundTextSize = (
       ...boundText,
       fontSize: nextFontSize,
     };
-    metrics = measureText(
+    metrics = measureShownText(
+      _updatedTextElement,
       boundText.text,
-      getFontString(_updatedTextElement),
-      boundText.lineHeight,
+      boundText.originalText,
       renderEnvironment,
     );
   }

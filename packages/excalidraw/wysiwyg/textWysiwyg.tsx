@@ -7,7 +7,9 @@ import {
   isWritableElement,
   getFontString,
   getFontFamilyString,
+  isDarwin,
   isTestEnv,
+  viewportCoordsToSceneCoords,
   MIME_TYPES,
   applyDarkModeFilter,
   isRTL,
@@ -18,12 +20,18 @@ import { pointFrom, pointRotateRads, type Radians } from "@excalidraw/math";
 
 import {
   BOLD_STROKE_RATIO,
+  getStyledLines,
   getStyledRuns,
   getTextFromElements,
   findTextLinks,
   getTextColor,
+  getBaseFontSize,
+  getScaledTextLayout,
+  getShownText,
+  getTextScale,
   getTextStyleAt,
   hasTextLinks,
+  layoutScaledText,
   mapShownTextToOriginal,
   setTextLinksExpanded,
   getUnderlineMetrics,
@@ -31,6 +39,7 @@ import {
   parseMarkdownStrikethrough,
   remapTextStyles,
   setTextColor,
+  setTextScale,
   setTextStyle,
   TEXT_STYLES,
   toggleTextStyle,
@@ -64,7 +73,11 @@ import {
   isTextElement,
 } from "@excalidraw/element";
 
-import type { TextStyleFlags } from "@excalidraw/element";
+import type {
+  ScaledTextLayout,
+  StyledRun,
+  TextStyleFlags,
+} from "@excalidraw/element";
 
 import type {
   ExcalidrawLinearElement,
@@ -92,7 +105,8 @@ import {
   actionZoomOut,
 } from "../actions/actionCanvas";
 
-import { editorSelectionColorAtom } from "./selectionColor";
+import { getScaledTextPositions, getWordAt } from "./scaledText";
+import { editorSelectionStyleAtom } from "./selectionStyle";
 
 import {
   getAutoBulletEdit,
@@ -105,6 +119,8 @@ import {
 
 import type { ParsedDataTranferList } from "../clipboard";
 
+import type { ScaledTextPositions } from "./scaledText";
+import type { EditorSelectionStyle } from "./selectionStyle";
 import type { TextEdit } from "./textEditing";
 
 import type App from "../components/App";
@@ -560,9 +576,18 @@ export const textWysiwyg = ({
         ),
         opacity: updatedTextElement.opacity / 100,
       });
+      const scaledText = layoutEditedScaledText(updatedTextElement, container);
+      if (scaledText) {
+        // (the textarea's own lines don't show)
+        editable.style.height = `${Math.max(
+          height,
+          scaledText.layout.height,
+        )}px`;
+      }
       // the browser breaks long addresses elsewhere than the canvas does, which
       // can take it another line: show it, rather than cut it off
       if (
+        !scaledText &&
         editable.style.whiteSpace === "pre-wrap" &&
         editable.scrollHeight > editable.clientHeight
       ) {
@@ -588,7 +613,7 @@ export const textWysiwyg = ({
         editable.style.fontFamily = getFontFamilyString(updatedTextElement);
       }
 
-      syncMirror(updatedTextElement.fontSize);
+      syncMirror(updatedTextElement.fontSize, scaledText);
 
       app.scene.mutateElement(updatedTextElement, { x: coordX, y: coordY });
     }
@@ -633,8 +658,8 @@ export const textWysiwyg = ({
   editable.value = element.originalText;
 
   // ---------------------------------------------------------------------------
-  // formatting (bold / italic / underline / strikethrough and colors of parts
-  // of the text)
+  // formatting (bold / italic / underline / strikethrough, colors and sizes of
+  // parts of the text)
   // ---------------------------------------------------------------------------
 
   /** the editor's formatting, the source of truth while editing */
@@ -661,8 +686,10 @@ export const textWysiwyg = ({
   /**
    * The textarea can't show mixed styles: when the text is formatted, its
    * glyphs are hidden (its caret & selection stay), and this mirror, laid
-   * out the same, shows the formatted text underneath. All the formatting
-   * keeps glyph advances (see `textStyles.ts`), so both lay out the same.
+   * out the same, shows the formatted text underneath. All the formatting but
+   * sizes keeps glyph advances (see `textStyles.ts`), so both lay out the
+   * same. With parts of other sizes, the mirror shows the text laid out as on
+   * the canvas, with its caret and selection (see `scaledText`).
    */
   const mirror = ownerDocument.createElement("div");
   mirror.classList.add("excalidraw-wysiwyg-mirror");
@@ -709,6 +736,43 @@ export const textWysiwyg = ({
     theme: AppState["theme"];
   } | null = null;
 
+  /** a run of the text, `fontSize` being the text's own */
+  const createMirrorRun = (run: StyledRun, fontSize: number) => {
+    const span = ownerDocument.createElement("span");
+    span.textContent = run.text;
+    span.dataset.textStyle = TEXT_STYLES.filter((style) => run[style]).join(
+      " ",
+    );
+    if (run.color) {
+      span.style.color = applyDarkModeFilter(
+        run.color,
+        app.state.theme === THEME.DARK,
+      );
+    }
+    if (run.bold) {
+      span.style.setProperty(
+        "-webkit-text-stroke",
+        `${fontSize * BOLD_STROKE_RATIO}px currentColor`,
+      );
+      span.style.setProperty("paint-order", "stroke fill");
+    }
+    if (run.italic) {
+      span.style.fontStyle = "italic";
+    }
+    if (run.underline || run.strikethrough) {
+      const { thickness } = getUnderlineMetrics(fontSize);
+      span.style.textDecoration = [
+        run.underline && "underline",
+        run.strikethrough && "line-through",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      span.style.setProperty("text-decoration-thickness", `${thickness}px`);
+      span.style.setProperty("text-decoration-skip-ink", "none");
+    }
+    return span;
+  };
+
   const renderMirrorContent = (fontSize: number) => {
     const value = editable.value;
     const { theme } = app.state;
@@ -722,49 +786,146 @@ export const textWysiwyg = ({
     }
     renderedMirror = { value, textStyles, fontSize, theme };
 
-    const { thickness } = getUnderlineMetrics(fontSize);
     mirror.replaceChildren(
-      ...getStyledRuns(value, textStyles).map((run) => {
-        const span = ownerDocument.createElement("span");
-        span.textContent = run.text;
-        span.dataset.textStyle = TEXT_STYLES.filter((style) => run[style]).join(
-          " ",
-        );
-        if (run.color) {
-          span.style.color = applyDarkModeFilter(
-            run.color,
-            theme === THEME.DARK,
-          );
-        }
-        if (run.bold) {
-          span.style.setProperty(
-            "-webkit-text-stroke",
-            `${fontSize * BOLD_STROKE_RATIO}px currentColor`,
-          );
-          span.style.setProperty("paint-order", "stroke fill");
-        }
-        if (run.italic) {
-          span.style.fontStyle = "italic";
-        }
-        if (run.underline || run.strikethrough) {
-          span.style.textDecoration = [
-            run.underline && "underline",
-            run.strikethrough && "line-through",
-          ]
-            .filter(Boolean)
-            .join(" ");
-          span.style.setProperty("text-decoration-thickness", `${thickness}px`);
-          span.style.setProperty("text-decoration-skip-ink", "none");
-        }
-        return span;
-      }),
+      ...getStyledRuns(value, textStyles).map((run) =>
+        createMirrorRun(run, fontSize),
+      ),
       // a trailing line break only takes up a line when followed by something
       ...(value.endsWith("\n") ? [ownerDocument.createTextNode("\u200b")] : []),
     );
   };
 
+  /**
+   * The edited text's layout, if it has parts of other sizes. (Nothing the
+   * browser lays out goes by it, so neither do its caret and selection.)
+   */
+  let scaledText: {
+    element: ExcalidrawTextElement;
+    layout: ScaledTextLayout;
+    positions: ScaledTextPositions;
+  } | null = null;
+
+  const layoutEditedScaledText = (
+    textElement: ExcalidrawTextElement,
+    container: ExcalidrawTextContainer | null,
+  ) => {
+    const originalText = editable.value;
+    const text = getShownText(
+      { id: textElement.id, textStyles },
+      originalText,
+      getFontString(textElement),
+      container
+        ? getBoundTextMaxWidth(container, textElement)
+        : textElement.autoResize
+        ? undefined
+        : textElement.width,
+      app.renderEnvironment,
+    );
+    const edited = { ...textElement, text, originalText, textStyles };
+    const layout = layoutScaledText(
+      edited,
+      text,
+      originalText,
+      app.renderEnvironment,
+    );
+    scaledText = layout && {
+      element: edited,
+      layout,
+      positions: getScaledTextPositions({
+        layout,
+        text,
+        originalText,
+        textAlign: textElement.textAlign,
+        width: textElement.width,
+      }),
+    };
+    return scaledText;
+  };
+
+  const renderScaledMirrorContent = () => {
+    if (!scaledText) {
+      return;
+    }
+    renderedMirror = null;
+    const { element: edited, layout } = scaledText;
+    const lines = getStyledLines(edited) ?? [];
+    mirror.replaceChildren(
+      ...layout.lines.map((line, index) => {
+        const lineElement = ownerDocument.createElement("div");
+        Object.assign(lineElement.style, {
+          position: "absolute",
+          top: `${line.top}px`,
+          left: `${
+            edited.textAlign === "left"
+              ? 0
+              : (edited.width - line.width) /
+                (edited.textAlign === "center" ? 2 : 1)
+          }px`,
+          whiteSpace: "pre",
+          fontSize: `${edited.fontSize * line.scale}px`,
+          lineHeight: `${line.height}px`,
+        });
+        lineElement.append(
+          ...(lines[index] ?? []).map((run) => {
+            const fontSize = edited.fontSize * (run.scale ?? 1);
+            const span = createMirrorRun(run, fontSize);
+            span.style.fontSize = `${fontSize}px`;
+            // the line's own size is what makes its height and baseline
+            span.style.lineHeight = "0";
+            return span;
+          }),
+        );
+        return lineElement;
+      }),
+    );
+    renderScaledSelection();
+  };
+
+  /** the caret, or the selection, in a text with parts of other sizes */
+  const renderScaledSelection = () => {
+    mirror
+      .querySelectorAll(
+        ".excalidraw-wysiwyg-caret, .excalidraw-wysiwyg-selection",
+      )
+      .forEach((node) => node.remove());
+    if (!scaledText || scaledText.element.originalText !== editable.value) {
+      return;
+    }
+    const { positions } = scaledText;
+    const { selectionStart, selectionEnd } = editable;
+    const addBox = (
+      className: string,
+      box: { x: number; top: number; height: number; width?: number },
+    ) => {
+      const node = ownerDocument.createElement("div");
+      node.classList.add(className);
+      Object.assign(node.style, {
+        left: `${box.x}px`,
+        top: `${box.top}px`,
+        height: `${box.height}px`,
+        ...(box.width === undefined ? null : { width: `${box.width}px` }),
+      });
+      mirror.append(node);
+    };
+    if (selectionStart !== selectionEnd) {
+      for (const box of positions.getSelectionBoxes(
+        selectionStart,
+        selectionEnd,
+      )) {
+        addBox("excalidraw-wysiwyg-selection", box);
+      }
+    } else if (ownerDocument.activeElement === editable) {
+      const { x, top, height } = positions.getCaret(selectionStart);
+      addBox("excalidraw-wysiwyg-caret", { x, top, height });
+    }
+  };
+
   /** shows the mirror (and hides the textarea's glyphs) for formatted text */
-  const syncMirror = (fontSize: number) => {
+  const syncMirror = (
+    fontSize: number,
+    scaled: typeof scaledText = scaledText,
+  ) => {
+    editable.classList.toggle("excalidraw-wysiwyg--scaled", !!scaled);
     if (!textStyles?.length) {
       mirror.style.display = "none";
       editable.style.removeProperty("-webkit-text-fill-color");
@@ -777,19 +938,24 @@ export const textWysiwyg = ({
     }
     mirror.style.display = "block";
     editable.style.setProperty("-webkit-text-fill-color", "transparent");
-    renderMirrorContent(fontSize);
+    // (what's at the edge of the box, as the caret can be, shows in full)
+    mirror.style.overflow = scaled ? "visible" : "hidden";
+    if (scaled) {
+      renderScaledMirrorContent();
+    } else {
+      renderMirrorContent(fontSize);
+    }
   };
 
-  const getEditedFontSize = () =>
-    app.scene.getElement<ExcalidrawTextElement>(element.id)?.fontSize ??
-    element.fontSize;
+  const getEditedElement = () =>
+    app.scene.getElement<ExcalidrawTextElement>(element.id) ?? element;
 
   /** applies new formatting (without a text change) */
   const commitTextStyles = (next: ExcalidrawTextElement["textStyles"]) => {
     textStyles = next;
-    syncMirror(getEditedFontSize());
+    updateWysiwygStyle();
     onChange?.({ nextOriginalText: editable.value, textStyles });
-    reportSelectionColor();
+    reportSelectionStyle();
   };
 
   /** keeps the formatting on the same characters after a text edit */
@@ -848,9 +1014,9 @@ export const textWysiwyg = ({
     commitTextStyles(after);
   };
 
-  const getTextOwnColor = () =>
-    app.scene.getElement<ExcalidrawTextElement>(element.id)?.strokeColor ??
-    element.strokeColor;
+  /** as the panel shows it: what parts of other sizes are relative to */
+  const getTextOwnFontSize = () =>
+    getBaseFontSize(getEditedElement(), app.scene.getNonDeletedElementsMap());
 
   /** whether just a part of the text is selected */
   const isPartSelected = () => {
@@ -861,22 +1027,35 @@ export const textWysiwyg = ({
     );
   };
 
-  let reportedColor: string | null | undefined;
+  let reportedStyle: EditorSelectionStyle | null = null;
 
-  /** has the color picker show the color of the selected part of the text */
-  const reportSelectionColor = () => {
+  /**
+   * Has the panel show the color and size of the selected part of the text
+   */
+  const reportSelectionStyle = () => {
+    renderScaledSelection();
     const { selectionStart, selectionEnd } = editable;
-    let color: string | null | undefined;
+    let style: EditorSelectionStyle | null = null;
     if (isPartSelected()) {
-      color = getTextColor(textStyles, selectionStart, selectionEnd);
-      color = color === undefined ? getTextOwnColor() : color;
+      const color = getTextColor(textStyles, selectionStart, selectionEnd);
+      const scale = hasRTLChars(editable.value)
+        ? 1
+        : getTextScale(textStyles, selectionStart, selectionEnd);
+      style = {
+        color: color === undefined ? getEditedElement().strokeColor : color,
+        fontSize:
+          scale === null
+            ? null
+            : // (relative sizes are rounded)
+              Math.round(scale * getTextOwnFontSize() * 10) / 10,
+      };
     }
-    if (color !== reportedColor) {
-      reportedColor = color;
-      app.updateEditorAtom(
-        editorSelectionColorAtom,
-        color === undefined ? null : { color },
-      );
+    if (
+      style?.color !== reportedStyle?.color ||
+      style?.fontSize !== reportedStyle?.fontSize
+    ) {
+      reportedStyle = style;
+      app.updateEditorAtom(editorSelectionStyleAtom, style);
     }
   };
 
@@ -893,7 +1072,7 @@ export const textWysiwyg = ({
         selectionStart,
         selectionEnd,
         // (all of it: the text's own color is what changes)
-        isPart && color !== getTextOwnColor() ? color : null,
+        isPart && color !== getEditedElement().strokeColor ? color : null,
         value.length,
       );
       styleUndoStack.push({ value, before, after });
@@ -903,6 +1082,37 @@ export const textWysiwyg = ({
     return isPart;
   };
   app.text.setEditorSelectionColor = setSelectionColor;
+
+  const setSelectionFontSize = (getNext: (fontSize: number) => number) => {
+    const { selectionStart, selectionEnd, value } = editable;
+    // (all of it: the text's own size is what changes, and its parts stay as
+    // large relative to it)
+    if (!isPartSelected() || hasRTLChars(value)) {
+      return false;
+    }
+    const ownFontSize = getTextOwnFontSize();
+    const before = textStyles;
+    let after = textStyles;
+    let start = selectionStart;
+    for (const { text, scale = 1 } of getStyledRuns(value, textStyles, {
+      start: selectionStart,
+      end: selectionEnd,
+    })) {
+      after = setTextScale(
+        after,
+        start,
+        start + text.length,
+        getNext(Math.round(scale * ownFontSize * 10) / 10) / ownFontSize,
+        value.length,
+      );
+      start += text.length;
+    }
+    styleUndoStack.push({ value, before, after });
+    styleRedoStack.length = 0;
+    commitTextStyles(after);
+    return true;
+  };
+  app.text.setEditorSelectionFontSize = setSelectionFontSize;
 
   /** undoes / redoes the latest formatting toggle, if the text is the same */
   const undoTextStyle = (isRedo: boolean) => {
@@ -926,9 +1136,132 @@ export const textWysiwyg = ({
 
   // (`selectionchange` isn't fired for what's selected in a textarea in every
   // browser, or not for it by script)
-  ownerDocument.addEventListener("selectionchange", reportSelectionColor);
-  editable.addEventListener("select", reportSelectionColor);
-  editable.addEventListener("keyup", reportSelectionColor);
+  ownerDocument.addEventListener("selectionchange", reportSelectionStyle);
+  editable.addEventListener("select", reportSelectionStyle);
+  editable.addEventListener("keyup", reportSelectionStyle);
+  editable.addEventListener("focus", renderScaledSelection);
+  editable.addEventListener("blur", renderScaledSelection);
+
+  /** where a point of the scene is in the (unrotated) text */
+  const toTextCoords = (sceneX: number, sceneY: number) => {
+    const { x, y, width, height, angle } = currentTextLayout!;
+    const [unrotatedX, unrotatedY] = pointRotateRads(
+      pointFrom(sceneX, sceneY),
+      pointFrom(x + width / 2, y + height / 2),
+      -angle as Radians,
+    );
+    return { x: unrotatedX - x, y: unrotatedY - y };
+  };
+
+  /** selects from `anchor` to `focus`, where the caret is */
+  const setSelection = (anchor: number, focus: number) => {
+    editable.setSelectionRange(
+      Math.min(anchor, focus),
+      Math.max(anchor, focus),
+      focus < anchor ? "backward" : "forward",
+    );
+    reportSelectionStyle();
+  };
+
+  const getSelectionAnchorAndFocus = () => {
+    const { selectionStart, selectionEnd, selectionDirection } = editable;
+    return selectionDirection === "backward"
+      ? { anchor: selectionEnd, focus: selectionStart }
+      : { anchor: selectionStart, focus: selectionEnd };
+  };
+
+  let stopSelecting: (() => void) | null = null;
+
+  // the browser would put the caret where its own text is
+  editable.addEventListener("mousedown", (event) => {
+    if (!scaledText || event.button !== POINTER_BUTTON.MAIN) {
+      return;
+    }
+    event.preventDefault();
+    editable.focus({ preventScroll: true });
+
+    const getOffset = ({ clientX, clientY }: MouseEvent) => {
+      const scene = viewportCoordsToSceneCoords(
+        { clientX, clientY },
+        app.state,
+      );
+      const { x, y } = toTextCoords(scene.x, scene.y);
+      return scaledText?.positions.getOffsetAt(x, y) ?? 0;
+    };
+
+    const { value } = editable;
+    const offset = getOffset(event);
+    if (event.detail === 2) {
+      const { start, end } = getWordAt(value, offset);
+      setSelection(start, end);
+      return;
+    }
+    if (event.detail > 2) {
+      const lineEnd = value.indexOf("\n", offset);
+      setSelection(
+        value.lastIndexOf("\n", offset - 1) + 1,
+        lineEnd === -1 ? value.length : lineEnd,
+      );
+      return;
+    }
+
+    const anchor = event.shiftKey
+      ? getSelectionAnchorAndFocus().anchor
+      : offset;
+    setSelection(anchor, offset);
+
+    stopSelecting?.();
+    const onMouseMove = (event: MouseEvent) =>
+      setSelection(anchor, getOffset(event));
+    stopSelecting = () => {
+      ownerWindow.removeEventListener("mousemove", onMouseMove);
+      ownerWindow.removeEventListener("mouseup", stopSelecting!);
+      stopSelecting = null;
+    };
+    ownerWindow.addEventListener("mousemove", onMouseMove);
+    ownerWindow.addEventListener("mouseup", stopSelecting);
+  });
+
+  /** where the caret was when it started going up or down line by line */
+  let caretColumn: { x: number; offset: number } | null = null;
+
+  /** the keys that go by the lines of the text, which aren't the browser's */
+  const moveCaretByLines = (event: KeyboardEvent) => {
+    if (!scaledText || event.isComposing || event.altKey) {
+      return false;
+    }
+    const isPlain = !event.ctrlKey && !event.metaKey;
+    const to =
+      isPlain && event.key === KEYS.ARROW_UP
+        ? "up"
+        : isPlain && event.key === KEYS.ARROW_DOWN
+        ? "down"
+        : (isPlain && event.key === "Home" && !isDarwin) ||
+          (isDarwin && event.metaKey && event.key === KEYS.ARROW_LEFT)
+        ? "lineStart"
+        : (isPlain && event.key === "End" && !isDarwin) ||
+          (isDarwin && event.metaKey && event.key === KEYS.ARROW_RIGHT)
+        ? "lineEnd"
+        : null;
+    if (!to) {
+      return false;
+    }
+    event.preventDefault();
+    const { positions } = scaledText;
+    const { selectionStart, selectionEnd } = editable;
+    const { anchor, focus } = getSelectionAnchorAndFocus();
+    const from = event.shiftKey
+      ? focus
+      : to === "up" || to === "lineStart"
+      ? selectionStart
+      : selectionEnd;
+    const x =
+      caretColumn?.offset === from ? caretColumn.x : positions.getCaret(from).x;
+    const next = positions.moveCaret(from, to, x);
+    setSelection(event.shiftKey ? anchor : next, next);
+    caretColumn = to === "up" || to === "down" ? { x, offset: next } : null;
+    return true;
+  };
 
   updateWysiwygStyle();
 
@@ -938,17 +1271,23 @@ export const textWysiwyg = ({
     }
 
     const layout = currentTextLayout;
-    const center = pointFrom(
-      layout.x + layout.width / 2,
-      layout.y + layout.height / 2,
+    const { x: localX, y: localY } = toTextCoords(
+      initialCaretSceneCoords.x,
+      initialCaretSceneCoords.y,
     );
-    const [unrotatedX, unrotatedY] = pointRotateRads(
-      pointFrom(initialCaretSceneCoords.x, initialCaretSceneCoords.y),
-      center,
-      -layout.angle as Radians,
+    // the text that was clicked (which the editor may lay out differently)
+    const clickedText = { ...element, text: shownText };
+    const clickedLayout = getScaledTextLayout(
+      clickedText,
+      app.renderEnvironment,
     );
-    const localX = unrotatedX - layout.x;
-    const localY = unrotatedY - layout.y;
+    if (clickedLayout) {
+      return getScaledTextPositions({
+        ...clickedText,
+        layout: clickedLayout,
+        width: layout.width,
+      }).getOffsetAt(localX, localY);
+    }
     // addresses are still shortened in the text that was clicked
     const shown = hasTextLinks(editable.value)
       ? mapShownTextToOriginal(shownText, editable.value)
@@ -1017,20 +1356,12 @@ export const textWysiwyg = ({
     return toCaretIndex(line.start + (lineCaretOffset || 0));
   };
 
-  /**
-   * Where the caret is on screen (see getViewportCoords), as the editor lays
-   * the text out: the bounds of its line-high stroke.
-   */
-  const getCaretViewportBounds = () => {
-    const layout = currentTextLayout;
-    if (!layout) {
-      return null;
-    }
-    const { value } = editable;
-    const caret =
-      editable.selectionDirection === "backward"
-        ? editable.selectionStart
-        : editable.selectionEnd;
+  /** the caret in the browser's layout of the text, relative to the text */
+  const getNativeCaretBox = (
+    layout: NonNullable<typeof currentTextLayout>,
+    value: string,
+    caret: number,
+  ) => {
     const lines = getWrappedTextLines(
       value,
       layout.font,
@@ -1068,17 +1399,40 @@ export const textWysiwyg = ({
           offset,
         })
       : null;
-    const caretX =
-      lineStartX +
-      (nativeX ??
-        (direction === "rtl" ? lineWidth - widthBefore : widthBefore));
+    return {
+      top: lineIndex * layout.lineHeightPx,
+      height: layout.lineHeightPx,
+      x:
+        lineStartX +
+        (nativeX ??
+          (direction === "rtl" ? lineWidth - widthBefore : widthBefore)),
+    };
+  };
+
+  /**
+   * Where the caret is on screen (see getViewportCoords), as the editor lays
+   * the text out: the bounds of its line-high stroke.
+   */
+  const getCaretViewportBounds = () => {
+    const layout = currentTextLayout;
+    if (!layout) {
+      return null;
+    }
+    const { value } = editable;
+    const caret =
+      editable.selectionDirection === "backward"
+        ? editable.selectionStart
+        : editable.selectionEnd;
+    const box = scaledText
+      ? scaledText.positions.getCaret(caret)
+      : getNativeCaretBox(layout, value, caret);
     const center = pointFrom(
       layout.x + layout.width / 2,
       layout.y + layout.height / 2,
     );
-    const [[x1, y1], [x2, y2]] = [lineIndex, lineIndex + 1].map((index) => {
+    const [[x1, y1], [x2, y2]] = [box.top, box.top + box.height].map((top) => {
       const [x, y] = pointRotateRads(
-        pointFrom(layout.x + caretX, layout.y + index * layout.lineHeightPx),
+        pointFrom(layout.x + box.x, layout.y + top),
         center,
         layout.angle,
       );
@@ -1334,6 +1688,11 @@ export const textWysiwyg = ({
         !event.shiftKey &&
         !event.altKey &&
         event.key.toLowerCase() === KEYS.Y);
+
+    if (moveCaretByLines(event)) {
+      return;
+    }
+    caretColumn = null;
 
     if (textStyleShortcut) {
       // also keeps the browser's own shortcuts (bookmarks, view source) away
@@ -1658,9 +2017,13 @@ export const textWysiwyg = ({
     }
     if (app.text.setEditorSelectionColor === setSelectionColor) {
       app.text.setEditorSelectionColor = null;
-      app.updateEditorAtom(editorSelectionColorAtom, null);
+      app.updateEditorAtom(editorSelectionStyleAtom, null);
     }
-    ownerDocument.removeEventListener("selectionchange", reportSelectionColor);
+    if (app.text.setEditorSelectionFontSize === setSelectionFontSize) {
+      app.text.setEditorSelectionFontSize = null;
+    }
+    stopSelecting?.();
+    ownerDocument.removeEventListener("selectionchange", reportSelectionStyle);
 
     // remove events to ensure they don't late-fire
     editable.onblur = null;
@@ -1825,7 +2188,7 @@ export const textWysiwyg = ({
   // handle updates of textElement properties of editing element
   const unbindUpdate = app.scene.onUpdate(() => {
     updateWysiwygStyle();
-    reportSelectionColor();
+    reportSelectionStyle();
     const isPopupOpened = !!ownerDocument.activeElement?.closest(
       ".properties-content",
     );

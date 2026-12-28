@@ -176,7 +176,7 @@ import {
 } from "../hooks/useTextEditorFocus";
 
 import { getShortcutKey } from "../shortcut";
-import { editorSelectionColorAtom } from "../wysiwyg/selectionColor";
+import { editorSelectionStyleAtom } from "../wysiwyg/selectionStyle";
 
 import {
   getColorTargetAppStateUpdates,
@@ -421,7 +421,7 @@ export const actionChangeStrokeColor = register<
   PanelComponent: ({ elements, appState, updateData, app }) => {
     const { stylesPanelMode } = getStylesPanelInfo(app);
     const target = resolveColorTarget(appState, elements, "strokeColor");
-    const editorSelection = useAtomValue(editorSelectionColorAtom);
+    const editorSelection = useAtomValue(editorSelectionStyleAtom);
     // a note has no stroke: its "stroke" is the ink of its text and footer
     const label =
       target.kind === "sticky" ? t("labels.textColor") : t("labels.stroke");
@@ -1070,18 +1070,34 @@ export const actionChangeFontSize = register<FontSizeChange>({
     const hasText = (element: ExcalidrawElement) =>
       isTextElement(element) ||
       getBoundTextElement(element, elementsMap) !== null;
-    const fontSize = getFormValue(
-      elements,
-      app,
-      getTextFontSize,
-      hasText,
-      (hasSelection) =>
-        hasSelection ? null : appState.currentItemFontSize || DEFAULT_FONT_SIZE,
-    );
+    const editorSelection = useAtomValue(editorSelectionStyleAtom);
+    const fontSize =
+      appState.editingTextElement && editorSelection
+        ? editorSelection.fontSize
+        : getFormValue(
+            elements,
+            app,
+            getTextFontSize,
+            hasText,
+            (hasSelection) =>
+              hasSelection
+                ? null
+                : appState.currentItemFontSize || DEFAULT_FONT_SIZE,
+          );
 
     const apply = (value: FontSizeChange) => {
       withCaretPositionPreservation(
-        () => updateData(value),
+        () => {
+          // just what's selected in the text editor, or all of the text
+          const isApplied = app.text.setEditorSelectionFontSize?.((fontSize) =>
+            typeof value === "object"
+              ? stepFontSize(fontSize, value.step)
+              : value,
+          );
+          if (!isApplied) {
+            updateData(value);
+          }
+        },
         isCompact,
         !!appState.editingTextElement,
         data?.onPreventClose,
@@ -1140,6 +1156,13 @@ export const actionDecreaseFontSize = register({
   icon: fontSizeIcon,
   trackEvent: false,
   perform: (elements, appState, value, app) => {
+    if (
+      app.text.setEditorSelectionFontSize?.((fontSize) =>
+        Math.round(fontSize / (1 + FONT_SIZE_RELATIVE_INCREASE_STEP)),
+      )
+    ) {
+      return false;
+    }
     return changeFontSize(elements, appState, app, (element) =>
       Math.round(
         // get previous value before relative increase (doesn't work fully
@@ -1165,6 +1188,13 @@ export const actionIncreaseFontSize = register({
   icon: fontSizeIcon,
   trackEvent: false,
   perform: (elements, appState, value, app) => {
+    if (
+      app.text.setEditorSelectionFontSize?.((fontSize) =>
+        Math.round(fontSize * (1 + FONT_SIZE_RELATIVE_INCREASE_STEP)),
+      )
+    ) {
+      return false;
+    }
     return changeFontSize(elements, appState, app, (element) =>
       Math.round(
         getBaseFontSize(element, app.scene.getNonDeletedElementsMap()) *

@@ -24,8 +24,8 @@ import { LinearElementEditor } from "./linearElementEditor";
 import { getPositionAfterHeightChange } from "./sizeHelpers";
 
 import { updateStickyNoteLayout } from "./stickyNote";
+import { measureShownText } from "./textLayout";
 import { getShownText, hasTextLinks } from "./textLinks";
-import { measureText } from "./textMeasurements";
 
 import {
   isBoundToContainer,
@@ -109,10 +109,10 @@ export const redrawTextBoundingBox = (
     );
   }
 
-  const metrics = measureText(
+  const metrics = measureShownText(
+    textElement,
     boundTextUpdates.text,
-    getFontString(textElement),
-    textElement.lineHeight,
+    textElement.originalText,
     renderEnvironment,
   );
 
@@ -213,10 +213,10 @@ export const handleBindTextResize = (
           renderEnvironment,
         );
       }
-      const metrics = measureText(
+      const metrics = measureShownText(
+        textElement,
         text,
-        getFontString(textElement),
-        textElement.lineHeight,
+        textElement.originalText,
         renderEnvironment,
       );
       nextHeight = metrics.height;

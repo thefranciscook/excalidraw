@@ -19,6 +19,7 @@ import {
   TEXT_LINK_ELLIPSIS,
   getLineHeightInPx,
   getLineWidth,
+  getScaledTextLayout,
   hasTextLinks,
   mapShownTextToOriginal,
   measureText,
@@ -636,9 +637,9 @@ const normalizeWrappedText = (
 
 /**
  * Where [start, end) of the original text shows in a text with shortened
- * addresses: a match in a part that doesn't show is marked at the "…".
+ * addresses, or parts of other sizes: a match in a part that doesn't show is marked at the "…".
  */
-const getMatchedLinesOfShortenedText = (
+const getMatchedLinesOfShownText = (
   textElement: ExcalidrawTextElement,
   start: number,
   end: number,
@@ -651,6 +652,7 @@ const getMatchedLinesOfShortenedText = (
     textElement.fontSize,
     textElement.lineHeight,
   );
+  const layout = getScaledTextLayout(textElement, renderEnvironment);
   const matchedLines: SearchMatch["matchedLines"] = [];
 
   /** the original text up to the next character that shows */
@@ -678,18 +680,20 @@ const getMatchedLinesOfShortenedText = (
       }
     }
     if (from !== -1) {
-      const getWidth = (value: string) =>
-        getLineWidth(value, font, renderEnvironment);
+      const getWidth = (start: number, end: number) =>
+        layout?.getWidth(start, end) ??
+        getLineWidth(text.slice(start, end), font, renderEnvironment);
+      const scaledLine = layout?.lines[lineNumber];
       const spaceToStart =
         textAlign === "left"
           ? 0
-          : (textElement.width - getWidth(line)) /
+          : (textElement.width - getWidth(lineStart, lineStart + line.length)) /
             (textAlign === "center" ? 2 : 1);
       matchedLines.push({
-        offsetX: spaceToStart + getWidth(text.slice(lineStart, from)),
-        offsetY: lineNumber * height,
-        width: getWidth(text.slice(from, to)),
-        height,
+        offsetX: spaceToStart + getWidth(lineStart, from),
+        offsetY: scaledLine?.top ?? lineNumber * height,
+        width: getWidth(from, to),
+        height: scaledLine?.height ?? height,
         showOnCanvas: true,
       });
     }
@@ -705,8 +709,11 @@ const getMatchedLines = (
   index: number,
   renderEnvironment?: RenderEnvironment,
 ): SearchMatch["matchedLines"] => {
-  if (hasTextLinks(textElement.originalText)) {
-    return getMatchedLinesOfShortenedText(
+  if (
+    hasTextLinks(textElement.originalText) ||
+    textElement.textStyles?.some(({ scale }) => scale)
+  ) {
+    return getMatchedLinesOfShownText(
       textElement,
       index,
       index + searchQuery.length,

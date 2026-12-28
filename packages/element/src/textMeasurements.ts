@@ -197,6 +197,50 @@ export const getLineWidth = (
   return provider.getLineWidth(text, font);
 };
 
+/**
+ * Sizes of a text's characters, relative to the text's own (0, for whitespace
+ * added by wrapping, is the text's own too).
+ */
+export type TextScales = Float64Array;
+
+export const getScaledFont = (font: FontString, scale: number) =>
+  scale === 1
+    ? font
+    : (font.replace(
+        /^[\d.]+/,
+        (fontSize) => `${parseFloat(fontSize) * scale}`,
+      ) as FontString);
+
+/**
+ * Width of a line, or part of one, whose characters may have sizes of their
+ * own: those in `scales` from `start` on.
+ */
+export const getScaledLineWidth = (
+  text: string,
+  font: FontString,
+  env: RenderEnvironment | undefined,
+  scales: TextScales | null | undefined,
+  start: number,
+): number => {
+  if (!scales) {
+    return getLineWidth(text, font, env);
+  }
+  const scaleAt = (index: number) => scales[start + index] || 1;
+  let width = 0;
+  let from = 0;
+  for (let i = 1; i <= text.length; i++) {
+    if (i === text.length || scaleAt(i) !== scaleAt(from)) {
+      width += getLineWidth(
+        text.slice(from, i),
+        getScaledFont(font, scaleAt(from)),
+        env,
+      );
+      from = i;
+    }
+  }
+  return width;
+};
+
 export const getTextWidth = (
   text: string,
   font: FontString,

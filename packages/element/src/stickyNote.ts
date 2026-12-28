@@ -26,6 +26,7 @@ import { updateBoundElements } from "./binding";
 import { newElementWith } from "./mutateElement";
 import { getPositionAfterHeightChange } from "./sizeHelpers";
 import { computeBoundTextPosition, getBoundTextElement } from "./textElement";
+import { measureShownText } from "./textLayout";
 import { getShownText } from "./textLinks";
 import { measureText } from "./textMeasurements";
 import { getTextColorsReset } from "./textStyles";
@@ -734,7 +735,12 @@ export const getStickyNoteLayout = (
     return {
       text,
       fontSize,
-      ...measureText(text, font, lineHeight, renderEnvironment),
+      ...measureShownText(
+        { ...textElement, fontSize },
+        text,
+        originalText,
+        renderEnvironment,
+      ),
     };
   };
 

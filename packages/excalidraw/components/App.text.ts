@@ -94,6 +94,10 @@ export class AppText {
    * there's none, returns `false`: it's for the whole text then.
    */
   public setEditorSelectionColor: ((color: string) => boolean) | null = null;
+  /** the same for its font size: `getNext` returns it for a current one */
+  public setEditorSelectionFontSize:
+    | ((getNext: (fontSize: number) => number) => boolean)
+    | null = null;
 
   private getTextCreationGridPoint = (x: number, y: number) => {
     const effectiveGridSize = this.app.getEffectiveGridSize();
@@ -209,15 +213,26 @@ export class AppText {
         return;
       }
 
+      // don't add the field to unformatted text
+      // (an empty array clears it: `undefined` is no update)
+      const stylesUpdate =
+        textStyles && (textStyles.value || latestTextElement.textStyles)
+          ? { textStyles: textStyles.value ?? [] }
+          : null;
+
       const container = getContainerElement(latestTextElement, elementsMap);
       const stickyContainer =
         container && isStickyNoteElement(container) ? container : null;
       // sticky notes: the fit owns both the label and the note geometry
       const stickyLayout = stickyContainer
-        ? getStickyNoteLayout(stickyContainer, latestTextElement, {
-            originalText: nextOriginalText,
-            renderEnvironment: this.app.renderEnvironment,
-          })
+        ? getStickyNoteLayout(
+            stickyContainer,
+            { ...latestTextElement, ...stylesUpdate },
+            {
+              originalText: nextOriginalText,
+              renderEnvironment: this.app.renderEnvironment,
+            },
+          )
         : null;
       // a free text stops growing at the view's width (between the side
       // panels beside its rows), or TEXT_MAX_WRAP_WIDTH, and wraps from there
@@ -240,15 +255,11 @@ export class AppText {
             return newElementWith(_element, {
               originalText: nextOriginalText,
               isDeleted: isDeleted ?? _element.isDeleted,
-              // don't add the field to unformatted text
-              // (an empty array clears it: `undefined` is no update)
-              ...(textStyles && (textStyles.value || _element.textStyles)
-                ? { textStyles: textStyles.value ?? [] }
-                : null),
+              ...stylesUpdate,
               ...(stickyLayout?.text ??
                 // returns (wrapped) text and new dimensions
                 refreshTextDimensions(
-                  _element,
+                  { ..._element, ...stylesUpdate },
                   getContainerElement(_element, elementsMap),
                   elementsMap,
                   nextOriginalText,

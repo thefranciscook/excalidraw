@@ -211,8 +211,8 @@ module.exports = function createBoards({ readBoard, listBoardIds, publicUrl }) {
         ? texts.map((el) => {
             const color = el.strokeColor && !DEFAULT_COLORS.has(norm(el.strokeColor)) ? `, ${el.strokeColor}` : "";
             const parts = (el.textStyles || [])
-              .filter((r) => r.color)
-              .map((r) => `, ${quote(String(el.originalText ?? el.text ?? "").slice(r.start, r.end))} in ${r.color}`)
+              .filter((r) => r.color || r.scale)
+              .map((r) => `, ${quote(String(el.originalText ?? el.text ?? "").slice(r.start, r.end))}${r.color ? ` in ${r.color}` : ""}${r.scale ? ` at ${r.scale}x size` : ""}`)
               .join("");
             const label = el.containerId ? `, label of ${el.containerId}` : "";
             const group = !el.containerId && el.groupIds && el.groupIds.length ? `, group ${el.groupIds.join(" in ")}` : "";

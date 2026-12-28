@@ -21,6 +21,7 @@ import { hashString } from "@excalidraw/element";
 import { getUncroppedWidthAndHeight } from "@excalidraw/element";
 import {
   BOLD_STROKE_RATIO,
+  getScaledTextLayout,
   getStyledLines,
   getTextLinkIconLines,
   getTextLinkIcons,
@@ -885,6 +886,10 @@ const renderElementToSvg = (
         // formatted runs (bidi text is exported as a whole, unformatted)
         const styledLines =
           direction === "rtl" ? null : getStyledLines(element);
+        const layout =
+          direction === "rtl"
+            ? null
+            : getScaledTextLayout(element, renderConfig.renderEnvironment);
         const iconColors: string[] = [];
         for (let i = 0; i < lines.length; i++) {
           const text = svgRoot.ownerDocument.createElementNS(SVG_NS, "text");
@@ -909,12 +914,16 @@ const renderElementToSvg = (
               } else if (run.color) {
                 tspan.setAttribute("fill", color);
               }
+              const fontSize = element.fontSize * (run.scale ?? 1);
+              if (run.scale) {
+                tspan.setAttribute("font-size", `${fontSize}px`);
+              }
               if (run.bold) {
                 // keeps the glyph advances, as on canvas (see textStyles.ts)
                 tspan.setAttribute("stroke", color);
                 tspan.setAttribute(
                   "stroke-width",
-                  `${element.fontSize * BOLD_STROKE_RATIO}`,
+                  `${fontSize * BOLD_STROKE_RATIO}`,
                 );
                 tspan.setAttribute("stroke-linejoin", "round");
                 tspan.setAttribute("paint-order", "stroke");
@@ -935,7 +944,15 @@ const renderElementToSvg = (
             text.textContent = lines[i];
           }
           text.setAttribute("x", `${horizontalOffset}`);
-          text.setAttribute("y", `${i * lineHeightPx + verticalOffset}`);
+          const scaledLine = layout?.lines[i];
+          text.setAttribute(
+            "y",
+            `${
+              scaledLine
+                ? scaledLine.top + verticalOffset * scaledLine.scale
+                : i * lineHeightPx + verticalOffset
+            }`,
+          );
           text.setAttribute("font-family", getFontFamilyString(element));
           text.setAttribute("font-size", `${element.fontSize}px`);
           text.setAttribute("fill", textColor);
@@ -960,9 +977,9 @@ const renderElementToSvg = (
           hitArea.setAttribute("fill", "transparent");
           const { lines: iconLines, lineWidth } = getTextLinkIconLines(
             icon.x,
-            icon.y + verticalOffset,
+            icon.y + verticalOffset * icon.lineScale,
             icon.width,
-            element.fontSize,
+            element.fontSize * icon.scale,
           );
           const path = svgRoot.ownerDocument.createElementNS(SVG_NS, "path");
           path.setAttribute(

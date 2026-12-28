@@ -403,4 +403,145 @@ describe("text formatting", () => {
       expect(svg.querySelector("a path")?.getAttribute("stroke")).toBe(GREEN);
     });
   });
+
+  describe("sizes", () => {
+    const editText = async (value: string) => {
+      const text = API.createElement({
+        type: "text",
+        text: value,
+        id: "text",
+        fontSize: 20,
+      });
+      API.setElements([text]);
+      mouse.doubleClickAt(text.x + 5, text.y + 5);
+      return getTextEditor();
+    };
+    const pickSize = (name: string) => UI.clickOnTestId(`fontSize-${name}`);
+
+    it("size just the selected part, relative to the text", async () => {
+      const editor = await editText("Title\nand more");
+      const { width, height } = getText();
+
+      editor.setSelectionRange(0, 5);
+      pickSize("veryLarge");
+      expect(getText()).toMatchObject({
+        fontSize: 20,
+        textStyles: [{ start: 0, end: 5, scale: 1.8 }],
+      });
+      // the line got higher
+      expect(getText().height).toBeCloseTo(height * 1.4);
+      expect(getText().width).toBeGreaterThanOrEqual(width);
+
+      // the whole text's size changes that of its parts along
+      editor.setSelectionRange(0, 0);
+      pickSize("small");
+      expect(getText()).toMatchObject({
+        fontSize: 16,
+        textStyles: [{ start: 0, end: 5, scale: 1.8 }],
+      });
+
+      // undone like other formatting
+      pressInEditor(editor, KEYS.Z);
+      expect(getText().textStyles).toEqual([]);
+      expect(getText().height).toBeCloseTo(height * 0.8);
+    });
+
+    it("show in the editor, with a caret and selection of its own", async () => {
+      const editor = await editText("Title\nand more");
+      editor.setSelectionRange(0, 5);
+      pickSize("veryLarge");
+      const mirror = document.querySelector(".excalidraw-wysiwyg-mirror")!;
+      const lines = Array.from(mirror.children) as HTMLElement[];
+      expect(editor.classList).toContain("excalidraw-wysiwyg--scaled");
+      expect(lines.map((line) => line.style.fontSize)).toEqual([
+        "36px",
+        "20px",
+        "",
+      ]);
+      expect(
+        mirror.querySelectorAll(".excalidraw-wysiwyg-selection"),
+      ).toHaveLength(1);
+
+      // the arrow keys go by the lines that show
+      editor.focus();
+      editor.setSelectionRange(8, 8);
+      fireEvent.keyDown(editor, { key: KEYS.ARROW_UP });
+      expect(editor.selectionStart).toBeLessThan(5);
+      expect(mirror.querySelectorAll(".excalidraw-wysiwyg-caret")).toHaveLength(
+        1,
+      );
+      fireEvent.keyDown(editor, { key: KEYS.ARROW_DOWN });
+      expect(editor.selectionStart).toBe(8);
+
+      // back to one size: the browser's
+      editor.setSelectionRange(0, 5);
+      await waitFor(() =>
+        expect(
+          document.querySelector('[data-testid="fontSize-veryLarge"]'),
+        ).toBeChecked(),
+      );
+      pickSize("medium");
+      expect(getText().textStyles).toEqual([]);
+      expect(editor.classList).not.toContain("excalidraw-wysiwyg--scaled");
+    });
+
+    it("don't change the lines after them on the canvas", async () => {
+      const drawn: [string, string][] = [];
+      const fillText = vi
+        .spyOn(CanvasRenderingContext2D.prototype, "fillText")
+        .mockImplementation(function (
+          this: CanvasRenderingContext2D,
+          text: string,
+        ) {
+          drawn.push([text, this.font.split(" ")[0]]);
+        });
+      try {
+        await exportScene({
+          type: "canvas",
+          data: {
+            elements: [
+              {
+                ...API.createElement({
+                  type: "text",
+                  text: "Big\nsmall",
+                  fontSize: 20,
+                }),
+                textStyles: [{ start: 0, end: 3, scale: 2 }],
+              },
+            ],
+            files: null,
+          },
+        });
+      } finally {
+        fillText.mockRestore();
+      }
+      expect(drawn).toEqual([
+        ["Big", "40px"],
+        ["small", "20px"],
+      ]);
+    });
+
+    it("are exported to SVG", async () => {
+      const text = {
+        ...API.createElement({
+          type: "text",
+          text: "Big\nsmall",
+          fontSize: 20,
+        }),
+        textStyles: [{ start: 0, end: 3, scale: 2, bold: true as const }],
+      };
+      const svg = await exportScene({
+        type: "svg",
+        data: { elements: [text], files: null },
+        config: { canvasBackgroundColor: false, skipInliningFonts: true },
+      });
+      const tspan = svg.querySelector("tspan")!;
+      expect(tspan.getAttribute("font-size")).toBe("40px");
+      const [first, second] = Array.from(svg.querySelectorAll("text")).map(
+        (line) => Number(line.getAttribute("y")),
+      );
+      // baselines: the first line is twice as high as the second
+      expect(second).toBeCloseTo(first / 2 + 2 * 20 * text.lineHeight);
+    });
+  });
 });
