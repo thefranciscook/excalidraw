@@ -28,6 +28,7 @@ import { getPositionAfterHeightChange } from "./sizeHelpers";
 import { computeBoundTextPosition, getBoundTextElement } from "./textElement";
 import { getShownText } from "./textLinks";
 import { measureText } from "./textMeasurements";
+import { getTextColorsReset } from "./textStyles";
 import { isStickyNoteElement, isTextElement } from "./typeChecks";
 
 import type { RenderEnvironment } from "./renderEnvironment";
@@ -110,12 +111,15 @@ export const getColorTargetElement = (
   return element;
 };
 
+/** (a color of a text is all of it's: its parts lose theirs) */
 export const getColorUpdate = (
   element: ExcalidrawElement,
   property: "strokeColor" | "backgroundColor",
   color: string,
   elementsMap: ElementsMap,
-): { strokeColor: string } | { backgroundColor: string } => {
+):
+  | (Pick<ExcalidrawTextElement, "textStyles"> & { strokeColor: string })
+  | { backgroundColor: string } => {
   if (isStickyNoteElement(element)) {
     return property === "backgroundColor"
       ? { backgroundColor: normalizeStickyNoteBackgroundColor(color) }
@@ -131,7 +135,11 @@ export const getColorUpdate = (
       strokeColor: isTransparent(color)
         ? normalizeStickyNoteStrokeColor(container?.strokeColor)
         : color,
+      ...getTextColorsReset(element),
     };
+  }
+  if (property === "strokeColor" && isTextElement(element)) {
+    return { strokeColor: color, ...getTextColorsReset(element) };
   }
   return property === "backgroundColor"
     ? { backgroundColor: color }

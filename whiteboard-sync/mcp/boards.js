@@ -135,10 +135,13 @@ module.exports = function createBoards({ readBoard, listBoardIds, publicUrl }) {
     return { board, frame, members, images };
   };
 
+  // colors of parts of a text
+  const partColors = (el) => [...new Set((el.textStyles || []).map((r) => r.color).filter(Boolean))];
+
   const colorSummary = (members) => {
     const counts = new Map();
     for (const el of members) {
-      for (const c of [el.strokeColor, el.backgroundColor]) {
+      for (const c of [el.strokeColor, el.backgroundColor, ...partColors(el)]) {
         const key = norm(c);
         if (key && !DEFAULT_COLORS.has(key)) counts.set(key, (counts.get(key) || 0) + 1);
       }
@@ -207,9 +210,13 @@ module.exports = function createBoards({ readBoard, listBoardIds, publicUrl }) {
       ...(texts.length
         ? texts.map((el) => {
             const color = el.strokeColor && !DEFAULT_COLORS.has(norm(el.strokeColor)) ? `, ${el.strokeColor}` : "";
+            const parts = (el.textStyles || [])
+              .filter((r) => r.color)
+              .map((r) => `, ${quote(String(el.originalText ?? el.text ?? "").slice(r.start, r.end))} in ${r.color}`)
+              .join("");
             const label = el.containerId ? `, label of ${el.containerId}` : "";
             const group = !el.containerId && el.groupIds && el.groupIds.length ? `, group ${el.groupIds.join(" in ")}` : "";
-            return `- "${textOf(el).replace(/\n+/g, " / ")}" (id ${el.id}, ${at(el)}, ${px(el.fontSize || 0)}px${color}${label}${group})`;
+            return `- "${textOf(el).replace(/\n+/g, " / ")}" (id ${el.id}, ${at(el)}, ${px(el.fontSize || 0)}px${color}${parts}${label}${group})`;
           })
         : ["- (none)"]),
     );

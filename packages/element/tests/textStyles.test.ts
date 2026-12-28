@@ -4,11 +4,14 @@ import {
   diffTextEdit,
   getStyledLines,
   getStyledRuns,
+  getTextColor,
+  getTextColorsReset,
   getTextStyleAt,
   isRangeStyled,
   normalizeTextStyles,
   parseMarkdownStrikethrough,
   remapTextStyles,
+  setTextColor,
   setTextStyle,
   spliceTextStyles,
   toggleTextStyle,
@@ -271,6 +274,65 @@ describe("textStyles", () => {
       expect(isRangeStyled(ranges, 1, 2, "strikethrough")).toBe(true);
       expect(getTextStyleAt(ranges, 0).strikethrough).toBe(true);
       expect(normalizeTextStyles(ranges, 5)).toEqual(ranges);
+    });
+  });
+});
+
+describe("colors of parts of a text", () => {
+  const RED = "#e03131";
+  const BLUE = "#1971c2";
+
+  it("go with the other formatting, and give way to the latest", () => {
+    let ranges = setTextColor([{ start: 0, end: 5, bold: true }], 3, 8, RED, 9);
+    expect(ranges).toEqual([
+      { start: 0, end: 3, bold: true },
+      { start: 3, end: 5, bold: true, color: RED },
+      { start: 5, end: 8, color: RED },
+    ]);
+    ranges = setTextStyle(ranges, 0, 9, "bold", false, 9);
+    expect(ranges).toEqual([{ start: 3, end: 8, color: RED }]);
+    ranges = setTextColor(ranges, 6, 9, BLUE, 9);
+    expect(ranges).toEqual([
+      { start: 3, end: 6, color: RED },
+      { start: 6, end: 9, color: BLUE },
+    ]);
+    expect(getTextColor(ranges, 3, 6)).toBe(RED);
+    expect(getTextColor(ranges, 0, 3)).toBeUndefined();
+    expect(getTextColor(ranges, 0, 4)).toBeNull();
+    expect(getTextStyleAt(ranges, 7).color).toBe(BLUE);
+    expect(setTextColor(ranges, 0, 9, null, 9)).toBeUndefined();
+  });
+
+  it("stay on their characters when the text changes", () => {
+    expect(
+      remapTextStyles(
+        [{ start: 4, end: 7, color: RED }],
+        "one two",
+        "- one two!",
+      ),
+    ).toEqual([{ start: 6, end: 10, color: RED }]);
+  });
+
+  it("are checked in data from elsewhere", () => {
+    const normalize = (color: unknown) =>
+      normalizeTextStyles([{ start: 0, end: 2, color }], 5);
+    for (const color of [RED, "red", "rgba(1, 2, 3, 0.5)"]) {
+      expect(normalize(color)).toEqual([{ start: 0, end: 2, color }]);
+    }
+    for (const color of [1, "", null, "url(#a)", "url(https://a.b/c)", {}]) {
+      expect(normalize(color)).toBeUndefined();
+    }
+  });
+
+  it("are reset without the other formatting", () => {
+    const reset = (textStyles: TextStyleRange[]) =>
+      getTextColorsReset({ originalText: "one two", textStyles });
+    expect(reset([{ start: 0, end: 3, bold: true }])).toBeNull();
+    expect(reset([{ start: 0, end: 3, color: RED }])).toEqual({
+      textStyles: [],
+    });
+    expect(reset([{ start: 0, end: 3, bold: true, color: RED }])).toEqual({
+      textStyles: [{ start: 0, end: 3, bold: true }],
     });
   });
 });

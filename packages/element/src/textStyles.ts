@@ -4,8 +4,8 @@ import { TEXT_LINK_ICON } from "./textWrapping";
 import type { ExcalidrawTextElement, TextStyle, TextStyleRange } from "./types";
 
 /**
- * Bold / italic / underline / strikethrough formatting of parts of a text
- * element.
+ * Bold / italic / underline / strikethrough formatting, and colors, of parts
+ * of a text element.
  *
  * All styles are rendered without changing glyph advances (bold = fill plus a
  * thin same-color outline, italic = synthesized oblique, underline and
@@ -30,13 +30,47 @@ const STYLE_BITS: Record<TextStyle, number> = {
   strikethrough: 8,
 };
 
+/** the style bits, and above them the color's id (see `getColorId`) */
 type StyleMask = number;
+
+const COLOR_SHIFT = TEXT_STYLES.length;
+const STYLE_BITS_MASK = (1 << COLOR_SHIFT) - 1;
+
+/** colors by their id; 0 is none (the text's own color) */
+const COLORS: (string | undefined)[] = [undefined];
+const COLOR_IDS = new Map<string, number>();
+
+const getColorId = (color: string | null | undefined): number => {
+  if (!color) {
+    return 0;
+  }
+  let id = COLOR_IDS.get(color);
+  if (id === undefined) {
+    id = COLORS.push(color) - 1;
+    COLOR_IDS.set(color, id);
+  }
+  return id;
+};
+
+const setMaskColor = (mask: StyleMask, colorId: number): StyleMask =>
+  (mask & STYLE_BITS_MASK) | (colorId << COLOR_SHIFT);
+
+const getMaskColor = (mask: StyleMask) => COLORS[mask >>> COLOR_SHIFT];
+
+/** hex, named and rgb() / hsl() colors */
+const COLOR_REGEX =
+  /^(?:#[\da-f]{3,8}|[a-z]{3,30}|(?:rgb|hsl)a?\([\d\s.,%/]{5,40}\))$/i;
+
+export const isTextColor = (color: unknown): color is string =>
+  typeof color === "string" && COLOR_REGEX.test(color);
 
 export type TextStyleFlags = {
   bold: boolean;
   italic: boolean;
   underline: boolean;
   strikethrough: boolean;
+  /** absent if it's the text's own */
+  color?: string;
 };
 
 const maskToFlags = (mask: StyleMask): TextStyleFlags => ({
@@ -44,6 +78,7 @@ const maskToFlags = (mask: StyleMask): TextStyleFlags => ({
   italic: !!(mask & STYLE_BITS.italic),
   underline: !!(mask & STYLE_BITS.underline),
   strikethrough: !!(mask & STYLE_BITS.strikethrough),
+  ...(getMaskColor(mask) ? { color: getMaskColor(mask) } : null),
 });
 
 export const textStyleFlagsToMask = (
@@ -52,7 +87,8 @@ export const textStyleFlagsToMask = (
   (flags?.bold ? STYLE_BITS.bold : 0) |
   (flags?.italic ? STYLE_BITS.italic : 0) |
   (flags?.underline ? STYLE_BITS.underline : 0) |
-  (flags?.strikethrough ? STYLE_BITS.strikethrough : 0);
+  (flags?.strikethrough ? STYLE_BITS.strikethrough : 0) |
+  (getColorId(flags?.color) << COLOR_SHIFT);
 
 const rangeToMask = (range: TextStyleRange): StyleMask =>
   textStyleFlagsToMask(range);
@@ -60,13 +96,17 @@ const rangeToMask = (range: TextStyleRange): StyleMask =>
 const toMask = (
   ranges: readonly TextStyleRange[] | null | undefined,
   length: number,
-): Uint8Array => {
-  const mask = new Uint8Array(length);
+): Uint32Array => {
+  const mask = new Uint32Array(length);
   for (const range of ranges ?? []) {
     const bits = rangeToMask(range);
     const end = Math.min(range.end, length);
     for (let i = Math.max(0, range.start); i < end; i++) {
-      mask[i] |= bits;
+      // (ranges only overlap in untrusted data: the last color wins)
+      mask[i] =
+        bits >>> COLOR_SHIFT
+          ? (mask[i] & STYLE_BITS_MASK) | bits
+          : mask[i] | bits;
     }
   }
   return mask;
@@ -87,6 +127,7 @@ const fromMask = (mask: ArrayLike<number>): TextStyleRange[] => {
           ...(bits & STYLE_BITS.italic ? { italic: true } : null),
           ...(bits & STYLE_BITS.underline ? { underline: true } : null),
           ...(bits & STYLE_BITS.strikethrough ? { strikethrough: true } : null),
+          ...(getMaskColor(bits) ? { color: getMaskColor(bits) } : null),
         });
       }
       start = i;
@@ -111,16 +152,22 @@ export const normalizeTextStyles = (
     return undefined;
   }
 
-  const valid = value.filter(
-    (range): range is TextStyleRange =>
-      !!range &&
-      typeof range === "object" &&
-      Number.isInteger(range.start) &&
-      Number.isInteger(range.end) &&
-      range.end > range.start &&
-      range.end > 0 &&
-      range.start < length,
-  );
+  const valid = value
+    .filter(
+      (range): range is TextStyleRange =>
+        !!range &&
+        typeof range === "object" &&
+        Number.isInteger(range.start) &&
+        Number.isInteger(range.end) &&
+        range.end > range.start &&
+        range.end > 0 &&
+        range.start < length,
+    )
+    .map((range) =>
+      range.color === undefined || isTextColor(range.color)
+        ? range
+        : { ...range, color: undefined },
+    );
 
   return toField(fromMask(toMask(valid, length)));
 };
@@ -134,13 +181,9 @@ export const getTextStyleAt = (
   ranges: readonly TextStyleRange[] | null | undefined,
   index: number,
 ): TextStyleFlags => {
-  let mask = 0;
-  for (const range of ranges ?? []) {
-    if (range.start <= index && index < range.end) {
-      mask |= rangeToMask(range);
-    }
-  }
-  return maskToFlags(mask);
+  // (normalized ranges don't overlap)
+  const range = ranges?.find(({ start, end }) => start <= index && index < end);
+  return maskToFlags(range ? rangeToMask(range) : 0);
 };
 
 /** whether every character within [start, end) has the style */
@@ -198,6 +241,58 @@ export const toggleTextStyle = (
     !isRangeStyled(ranges, start, end, style),
     length,
   );
+
+/**
+ * Colors [start, end), or gives it the text's own color back (`null`).
+ */
+export const setTextColor = (
+  ranges: readonly TextStyleRange[] | null | undefined,
+  start: number,
+  end: number,
+  color: string | null,
+  length: number,
+): TextStyleRange[] | undefined => {
+  const mask = toMask(ranges, length);
+  const colorId = getColorId(color);
+  for (let i = Math.max(0, start); i < Math.min(end, length); i++) {
+    mask[i] = setMaskColor(mask[i], colorId);
+  }
+  return toField(fromMask(mask));
+};
+
+/**
+ * The color [start, end) has: `undefined` if it's the text's own, `null` if
+ * there are several.
+ */
+export const getTextColor = (
+  ranges: readonly TextStyleRange[] | null | undefined,
+  start: number,
+  end: number,
+): string | null | undefined => {
+  const mask = toMask(ranges, end);
+  const color = getMaskColor(mask[start] ?? 0);
+  for (let i = start + 1; i < end; i++) {
+    if (getMaskColor(mask[i]) !== color) {
+      return null;
+    }
+  }
+  return color;
+};
+
+/**
+ * The update that has a text use its own color throughout (to go with one of
+ * that color), if parts of it have others.
+ */
+export const getTextColorsReset = (
+  element: Pick<ExcalidrawTextElement, "textStyles" | "originalText">,
+): Pick<ExcalidrawTextElement, "textStyles"> | null => {
+  const { textStyles, originalText } = element;
+  const { length } = originalText;
+  return textStyles?.some(({ color }) => color)
+    ? // an empty array clears it (`undefined` is no update)
+      { textStyles: setTextColor(textStyles, 0, length, null, length) ?? [] }
+    : null;
+};
 
 export type TextEdit = {
   start: number;
@@ -286,7 +381,7 @@ export const spliceTextStyles = (
     insertMask = mask[0] ?? 0;
   }
 
-  const next = new Uint8Array(prevLength - deleteCount + insertCount);
+  const next = new Uint32Array(prevLength - deleteCount + insertCount);
   next.set(mask.subarray(0, start), 0);
   next.fill(insertMask, start, start + insertCount);
   next.set(mask.subarray(start + deleteCount), start + insertCount);
@@ -380,7 +475,7 @@ export const remapTextStyles = (
   );
   const insertMask = insertStyle ? textStyleFlagsToMask(insertStyle) : null;
 
-  const next = new Uint8Array(nextText.length);
+  const next = new Uint32Array(nextText.length);
   next.set(prevMask.subarray(0, start), 0);
   next.set(prevMask.subarray(start + deleteCount), start + insertCount);
 
@@ -474,7 +569,10 @@ export const getStyledLines = (
     const link = iconLinks.get(i);
     if (link) {
       flush();
-      runs.push({ text: char, ...maskToFlags(0), href: link.href });
+      // (in the color of the address)
+      const colorMask =
+        runMask === -1 ? 0 : setMaskColor(0, runMask >>> COLOR_SHIFT);
+      runs.push({ text: char, ...maskToFlags(colorMask), href: link.href });
       runMask = -1;
       continue;
     }
@@ -527,6 +625,7 @@ export const isStyledLine = (runs: readonly StyledRun[]) =>
       run.italic ||
       run.underline ||
       run.strikethrough ||
+      run.color !== undefined ||
       run.href !== undefined,
   );
 

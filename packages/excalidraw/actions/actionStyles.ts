@@ -20,6 +20,7 @@ import {
   isElbowArrow,
   isExcalidrawElement,
   getColorUpdate,
+  getTextColorsReset,
   isNonDeletedElement,
   isStickyNoteBoundText,
   isStickyNoteElement,
@@ -156,6 +157,8 @@ export const actionPasteStyles = register({
                 fontFamily,
                 textAlign: sourceText.textAlign || DEFAULT_TEXT_ALIGN,
                 lineHeight: sourceText.lineHeight || getLineHeight(fontFamily),
+                // (the copied stroke is all of the text's)
+                ...getTextColorsReset(newElement),
               });
               newElement = newTextElement;
 

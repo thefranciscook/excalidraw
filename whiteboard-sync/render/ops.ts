@@ -20,6 +20,7 @@ import {
   isFrameLikeElement,
   isLinearElement,
   isStickyNoteElement,
+  isTextColor,
   isTextElement,
   newTextElement,
   normalizeTextStyles,
@@ -27,6 +28,7 @@ import {
   redrawTextBoundingBox,
   remapTextStyles,
   Scene,
+  setTextColor,
   setTextStyle,
   snapStickyNoteWidth,
   syncInvalidIndices,
@@ -227,7 +229,7 @@ const hasTextStyleProps = (src: Json | undefined) =>
  * Bold/italic/underline/strikethrough for a text: {"bold": true} for all of
  * it, and "styles": [{"start", "end"} or {"text": "…"}, with "bold"/"italic"/
  * "underline"/"strikethrough" true or false] for parts (a "text" styles each
- * occurrence).
+ * occurrence), and "color" for the color of a part (null: the text's own).
  */
 const applyTextStyleProps = (
   current: readonly TextStyleRange[] | undefined,
@@ -245,7 +247,7 @@ const applyTextStyleProps = (
   if (props.styles !== undefined) {
     if (!Array.isArray(props.styles)) {
       throw new OpsError(
-        '"styles" must be a list of {start, end} or {text} with bold/italic/underline/strikethrough.',
+        '"styles" must be a list of {start, end} or {text} with bold/italic/underline/strikethrough/color.',
       );
     }
     for (const r of props.styles) {
@@ -278,6 +280,13 @@ const applyTextStyleProps = (
           if (typeof r[style] === "boolean") {
             ranges = setTextStyle(ranges, start, end, style, r[style], length);
           }
+        }
+        if (r.color === null || isTextColor(r.color)) {
+          ranges = setTextColor(ranges, start, end, r.color, length);
+        } else if (r.color !== undefined) {
+          throw new OpsError(
+            `"${r.color}" isn't a color (give a hex one, like "#e03131").`,
+          );
         }
       }
     }

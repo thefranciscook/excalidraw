@@ -89,6 +89,11 @@ export class AppText {
   public textWysiwygSubmitHandler: ReturnType<typeof textWysiwyg> | null = null;
   /** bullets the lines selected in the open text editor, or undoes it */
   public toggleEditorBullets: (() => void) | null = null;
+  /**
+   * Colors the part of the text that's selected in the open text editor. If
+   * there's none, returns `false`: it's for the whole text then.
+   */
+  public setEditorSelectionColor: ((color: string) => boolean) | null = null;
 
   private getTextCreationGridPoint = (x: number, y: number) => {
     const effectiveGridSize = this.app.getEffectiveGridSize();

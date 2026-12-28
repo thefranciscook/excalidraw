@@ -21,6 +21,7 @@ import {
   getStyledRuns,
   getTextFromElements,
   findTextLinks,
+  getTextColor,
   getTextStyleAt,
   hasTextLinks,
   mapShownTextToOriginal,
@@ -29,6 +30,7 @@ import {
   originalContainerCache,
   parseMarkdownStrikethrough,
   remapTextStyles,
+  setTextColor,
   setTextStyle,
   TEXT_STYLES,
   toggleTextStyle,
@@ -70,6 +72,7 @@ import type {
   ExcalidrawTextElement,
   NonDeleted,
   ExcalidrawTextContainer,
+  TextStyle,
 } from "@excalidraw/element/types";
 
 import { actionSaveFileToDisk, actionSaveToActiveFile } from "../actions";
@@ -88,6 +91,8 @@ import {
   actionZoomIn,
   actionZoomOut,
 } from "../actions/actionCanvas";
+
+import { editorSelectionColorAtom } from "./selectionColor";
 
 import {
   getAutoBulletEdit,
@@ -628,8 +633,8 @@ export const textWysiwyg = ({
   editable.value = element.originalText;
 
   // ---------------------------------------------------------------------------
-  // formatting (bold / italic / underline / strikethrough of parts of the
-  // text)
+  // formatting (bold / italic / underline / strikethrough and colors of parts
+  // of the text)
   // ---------------------------------------------------------------------------
 
   /** the editor's formatting, the source of truth while editing */
@@ -701,18 +706,21 @@ export const textWysiwyg = ({
     value: string;
     textStyles: ExcalidrawTextElement["textStyles"];
     fontSize: number;
+    theme: AppState["theme"];
   } | null = null;
 
   const renderMirrorContent = (fontSize: number) => {
     const value = editable.value;
+    const { theme } = app.state;
     if (
       renderedMirror?.value === value &&
       renderedMirror.textStyles === textStyles &&
-      renderedMirror.fontSize === fontSize
+      renderedMirror.fontSize === fontSize &&
+      renderedMirror.theme === theme
     ) {
       return;
     }
-    renderedMirror = { value, textStyles, fontSize };
+    renderedMirror = { value, textStyles, fontSize, theme };
 
     const { thickness } = getUnderlineMetrics(fontSize);
     mirror.replaceChildren(
@@ -722,6 +730,12 @@ export const textWysiwyg = ({
         span.dataset.textStyle = TEXT_STYLES.filter((style) => run[style]).join(
           " ",
         );
+        if (run.color) {
+          span.style.color = applyDarkModeFilter(
+            run.color,
+            theme === THEME.DARK,
+          );
+        }
         if (run.bold) {
           span.style.setProperty(
             "-webkit-text-stroke",
@@ -775,6 +789,7 @@ export const textWysiwyg = ({
     textStyles = next;
     syncMirror(getEditedFontSize());
     onChange?.({ nextOriginalText: editable.value, textStyles });
+    reportSelectionColor();
   };
 
   /** keeps the formatting on the same characters after a text edit */
@@ -804,7 +819,7 @@ export const textWysiwyg = ({
     styleRedoStack.length = 0;
   };
 
-  const toggleSelectionStyle = (style: keyof TextStyleFlags) => {
+  const toggleSelectionStyle = (style: TextStyle) => {
     const { selectionStart, selectionEnd, value } = editable;
 
     if (selectionStart === selectionEnd) {
@@ -833,6 +848,62 @@ export const textWysiwyg = ({
     commitTextStyles(after);
   };
 
+  const getTextOwnColor = () =>
+    app.scene.getElement<ExcalidrawTextElement>(element.id)?.strokeColor ??
+    element.strokeColor;
+
+  /** whether just a part of the text is selected */
+  const isPartSelected = () => {
+    const { selectionStart, selectionEnd, value } = editable;
+    return (
+      selectionStart !== selectionEnd &&
+      selectionEnd - selectionStart < value.length
+    );
+  };
+
+  let reportedColor: string | null | undefined;
+
+  /** has the color picker show the color of the selected part of the text */
+  const reportSelectionColor = () => {
+    const { selectionStart, selectionEnd } = editable;
+    let color: string | null | undefined;
+    if (isPartSelected()) {
+      color = getTextColor(textStyles, selectionStart, selectionEnd);
+      color = color === undefined ? getTextOwnColor() : color;
+    }
+    if (color !== reportedColor) {
+      reportedColor = color;
+      app.updateEditorAtom(
+        editorSelectionColorAtom,
+        color === undefined ? null : { color },
+      );
+    }
+  };
+
+  const setSelectionColor = (color: string) => {
+    const { selectionStart, selectionEnd, value } = editable;
+    if (selectionStart === selectionEnd) {
+      return false;
+    }
+    const isPart = isPartSelected();
+    const before = textStyles;
+    if (isPart || before?.some((range) => range.color)) {
+      const after = setTextColor(
+        before,
+        selectionStart,
+        selectionEnd,
+        // (all of it: the text's own color is what changes)
+        isPart && color !== getTextOwnColor() ? color : null,
+        value.length,
+      );
+      styleUndoStack.push({ value, before, after });
+      styleRedoStack.length = 0;
+      commitTextStyles(after);
+    }
+    return isPart;
+  };
+  app.text.setEditorSelectionColor = setSelectionColor;
+
   /** undoes / redoes the latest formatting toggle, if the text is the same */
   const undoTextStyle = (isRedo: boolean) => {
     const stack = isRedo ? styleRedoStack : styleUndoStack;
@@ -852,6 +923,12 @@ export const textWysiwyg = ({
       end: editable.selectionEnd,
     };
   });
+
+  // (`selectionchange` isn't fired for what's selected in a textarea in every
+  // browser, or not for it by script)
+  ownerDocument.addEventListener("selectionchange", reportSelectionColor);
+  editable.addEventListener("select", reportSelectionColor);
+  editable.addEventListener("keyup", reportSelectionColor);
 
   updateWysiwygStyle();
 
@@ -1579,6 +1656,11 @@ export const textWysiwyg = ({
     if (app.text.toggleEditorBullets === toggleBullets) {
       app.text.toggleEditorBullets = null;
     }
+    if (app.text.setEditorSelectionColor === setSelectionColor) {
+      app.text.setEditorSelectionColor = null;
+      app.updateEditorAtom(editorSelectionColorAtom, null);
+    }
+    ownerDocument.removeEventListener("selectionchange", reportSelectionColor);
 
     // remove events to ensure they don't late-fire
     editable.onblur = null;
@@ -1743,6 +1825,7 @@ export const textWysiwyg = ({
   // handle updates of textElement properties of editing element
   const unbindUpdate = app.scene.onUpdate(() => {
     updateWysiwygStyle();
+    reportSelectionColor();
     const isPopupOpened = !!ownerDocument.activeElement?.closest(
       ".properties-content",
     );

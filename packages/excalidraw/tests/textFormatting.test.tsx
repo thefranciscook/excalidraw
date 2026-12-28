@@ -1,6 +1,9 @@
-import { KEYS } from "@excalidraw/common";
+import { COLOR_PALETTE, KEYS } from "@excalidraw/common";
 
-import type { ExcalidrawTextElement } from "@excalidraw/element/types";
+import type {
+  ExcalidrawTextElement,
+  NonDeleted,
+} from "@excalidraw/element/types";
 
 import { Excalidraw, exportScene } from "../index";
 import { restoreElements } from "../data/restore";
@@ -8,7 +11,7 @@ import { restoreElements } from "../data/restore";
 import { API } from "./helpers/api";
 import { Keyboard, Pointer, UI } from "./helpers/ui";
 import { getTextEditor, updateTextEditor } from "./queries/dom";
-import { fireEvent, render, unmountComponent } from "./test-utils";
+import { fireEvent, render, unmountComponent, waitFor } from "./test-utils";
 
 const { h } = window;
 const mouse = new Pointer("mouse");
@@ -17,7 +20,8 @@ unmountComponent();
 
 const getText = () =>
   h.elements.find(
-    (element): element is ExcalidrawTextElement => element.type === "text",
+    (element): element is NonDeleted<ExcalidrawTextElement> =>
+      element.type === "text",
   )!;
 
 const pressInEditor = (
@@ -281,5 +285,122 @@ describe("text formatting", () => {
       [" ", "", "", ""],
       ["italic", "", "italic", ""],
     ]);
+  });
+
+  describe("colors", () => {
+    const RED = COLOR_PALETTE.red[4];
+    const GREEN = COLOR_PALETTE.green[4];
+
+    const pick = (color: string) => UI.clickOnTestId(`color-top-pick-${color}`);
+    const activePick = () =>
+      document
+        .querySelector(".color-picker__top-picks .active")
+        ?.getAttribute("title");
+
+    const editText = async (value: string) => {
+      const text = API.createElement({ type: "text", text: value, id: "text" });
+      API.setElements([text]);
+      mouse.doubleClickAt(text.x + 5, text.y + 5);
+      return getTextEditor();
+    };
+
+    it("color just the selected part, as shown in the picker", async () => {
+      const editor = await editText("Hello red world");
+      const { strokeColor } = getText();
+      const defaultColor = h.state.currentItemStrokeColor;
+
+      editor.setSelectionRange(6, 9);
+      pick(RED);
+      expect(getText()).toMatchObject({
+        strokeColor,
+        textStyles: [{ start: 6, end: 9, color: RED }],
+      });
+      expect(h.state.currentItemStrokeColor).toBe(defaultColor);
+      expect([editor.selectionStart, editor.selectionEnd]).toEqual([6, 9]);
+      expect(activePick()).toBe(RED);
+      const mirror = document.querySelector(".excalidraw-wysiwyg-mirror")!;
+      expect(
+        Array.from(mirror.querySelectorAll("span")).map(
+          (span) => !!span.style.color,
+        ),
+      ).toEqual([false, true, false]);
+
+      // elsewhere, it's the text's own
+      editor.setSelectionRange(0, 5);
+      await waitFor(() => expect(activePick()).toBe(strokeColor));
+
+      // undone like other formatting
+      pressInEditor(editor, KEYS.Z);
+      expect(getText().textStyles).toEqual([]);
+      pressInEditor(editor, KEYS.Z, { shift: true });
+      expect(getText().textStyles).toHaveLength(1);
+
+      // its own color again
+      editor.setSelectionRange(6, 9);
+      pick(strokeColor);
+      expect(getText().textStyles).toEqual([]);
+    });
+
+    it("are kept when the text's own color changes at the caret", async () => {
+      const editor = await editText("Hello red world");
+      editor.setSelectionRange(6, 9);
+      pick(RED);
+      editor.setSelectionRange(2, 2);
+      pick(GREEN);
+      expect(getText()).toMatchObject({
+        strokeColor: GREEN,
+        textStyles: [{ start: 6, end: 9, color: RED }],
+      });
+    });
+
+    it("are replaced by a color for all of the text", async () => {
+      const editor = await editText("Hello red world");
+      editor.setSelectionRange(6, 9);
+      pressInEditor(editor, KEYS.B);
+      pick(RED);
+      editor.setSelectionRange(0, editor.value.length);
+      pick(GREEN);
+      const bold = [{ start: 6, end: 9, bold: true }];
+      expect(getText()).toMatchObject({ strokeColor: GREEN, textStyles: bold });
+
+      // the same with the text selected
+      editor.setSelectionRange(0, 5);
+      pick(RED);
+      Keyboard.keyPress(KEYS.ESCAPE, editor);
+      expect(getText().textStyles).toHaveLength(2);
+      API.setSelectedElements([getText()]);
+      pick(RED);
+      expect(getText()).toMatchObject({ strokeColor: RED, textStyles: bold });
+    });
+
+    it("are exported to SVG, the icon of a link in the color of the link", async () => {
+      const link = "https://example.com/a";
+      const text = {
+        ...API.createElement({ type: "text", text: `${link}\u2197 red` }),
+        originalText: `${link} red`,
+        textStyles: [
+          { start: 0, end: link.length, color: GREEN },
+          { start: link.length + 1, end: link.length + 4, color: RED },
+        ],
+      };
+      const data = { elements: [text], files: null };
+      const svg = await exportScene({
+        type: "svg",
+        data,
+        config: { canvasBackgroundColor: false, skipInliningFonts: true },
+      });
+      expect(
+        Array.from(svg.querySelectorAll("tspan")).map((tspan) => [
+          tspan.textContent,
+          tspan.getAttribute("fill"),
+        ]),
+      ).toEqual([
+        [link, GREEN],
+        ["\u2197", "none"],
+        [" ", null],
+        ["red", RED],
+      ]);
+      expect(svg.querySelector("a path")?.getAttribute("stroke")).toBe(GREEN);
+    });
   });
 });

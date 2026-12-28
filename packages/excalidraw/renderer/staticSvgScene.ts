@@ -885,11 +885,18 @@ const renderElementToSvg = (
         // formatted runs (bidi text is exported as a whole, unformatted)
         const styledLines =
           direction === "rtl" ? null : getStyledLines(element);
+        const iconColors: string[] = [];
         for (let i = 0; i < lines.length; i++) {
           const text = svgRoot.ownerDocument.createElementNS(SVG_NS, "text");
           const runs = styledLines?.[i];
           if (runs && isStyledLine(runs)) {
             for (const run of runs) {
+              const color = run.color
+                ? applyDarkModeFilter(
+                    run.color,
+                    renderConfig.theme === THEME.DARK,
+                  )
+                : textColor;
               const tspan = svgRoot.ownerDocument.createElementNS(
                 SVG_NS,
                 "tspan",
@@ -898,10 +905,13 @@ const renderElementToSvg = (
               if (run.href !== undefined) {
                 // takes up the icon's place (see below)
                 tspan.setAttribute("fill", "none");
+                iconColors.push(color);
+              } else if (run.color) {
+                tspan.setAttribute("fill", color);
               }
               if (run.bold) {
                 // keeps the glyph advances, as on canvas (see textStyles.ts)
-                tspan.setAttribute("stroke", textColor);
+                tspan.setAttribute("stroke", color);
                 tspan.setAttribute(
                   "stroke-width",
                   `${element.fontSize * BOLD_STROKE_RATIO}`,
@@ -936,10 +946,8 @@ const renderElementToSvg = (
           node.appendChild(text);
         }
         // the icons after addresses, which open them
-        for (const icon of getTextLinkIcons(
-          element,
-          renderConfig.renderEnvironment,
-        )) {
+        const icons = getTextLinkIcons(element, renderConfig.renderEnvironment);
+        for (const [index, icon] of icons.entries()) {
           const anchor = svgRoot.ownerDocument.createElementNS(SVG_NS, "a");
           anchor.setAttribute("href", normalizeLink(icon.href));
           anchor.setAttribute("target", "_blank");
@@ -966,7 +974,7 @@ const renderElementToSvg = (
               .join(""),
           );
           path.setAttribute("fill", "none");
-          path.setAttribute("stroke", textColor);
+          path.setAttribute("stroke", iconColors[index] ?? textColor);
           path.setAttribute("stroke-width", `${lineWidth}`);
           path.setAttribute("stroke-linecap", "round");
           path.setAttribute("stroke-linejoin", "round");

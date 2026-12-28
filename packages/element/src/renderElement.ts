@@ -740,6 +740,7 @@ const drawElementOnCanvas = (
                 element,
                 horizontalOffset,
                 index * lineHeightPx + verticalOffset,
+                renderConfig.theme === THEME.DARK,
               );
               continue;
             }
@@ -771,8 +772,10 @@ const drawStyledTextLine = (
   element: ExcalidrawTextElement,
   alignOffset: number,
   y: number,
+  isDarkMode: boolean,
 ) => {
   const font = context.font;
+  const textColor = context.fillStyle;
   const lineText = runs.map((run) => run.text).join("");
   const lineWidth = context.measureText(lineText).width;
   const startX =
@@ -788,7 +791,6 @@ const drawStyledTextLine = (
 
   context.save();
   context.textAlign = "left";
-  context.strokeStyle = context.fillStyle;
   context.lineWidth = element.fontSize * BOLD_STROKE_RATIO;
   context.lineJoin = "round";
 
@@ -798,6 +800,11 @@ const drawStyledTextLine = (
     context.font = font;
     const x = startX + (prefix ? context.measureText(prefix).width : 0);
     const nextPrefix = prefix + run.text;
+
+    context.fillStyle = run.color
+      ? applyDarkModeFilter(run.color, isDarkMode)
+      : textColor;
+    context.strokeStyle = context.fillStyle;
 
     if (run.href !== undefined) {
       const { lines, lineWidth } = getTextLinkIconLines(

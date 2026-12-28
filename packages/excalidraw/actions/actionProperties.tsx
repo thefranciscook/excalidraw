@@ -160,6 +160,7 @@ import {
   strokeVariabilityVariableIcon,
 } from "../components/icons";
 
+import { useAtomValue } from "../editor-jotai";
 import { Fonts } from "../fonts";
 import { getLanguage, t } from "../i18n";
 import {
@@ -175,6 +176,7 @@ import {
 } from "../hooks/useTextEditorFocus";
 
 import { getShortcutKey } from "../shortcut";
+import { editorSelectionColorAtom } from "../wysiwyg/selectionColor";
 
 import {
   getColorTargetAppStateUpdates,
@@ -395,10 +397,14 @@ export const actionChangeStrokeColor = register<
           appState,
           (el) =>
             hasStrokeColor(el.type)
-              ? newElementWith(
-                  el,
-                  getColorUpdate(el, "strokeColor", color, elementsMap),
-                )
+              ? newElementWith(el, {
+                  ...getColorUpdate(el, "strokeColor", color, elementsMap),
+                  // the text editor sees to these itself
+                  ...(isTextElement(el) &&
+                    el.id === appState.editingTextElement?.id && {
+                      textStyles: el.textStyles,
+                    }),
+                })
               : el,
           true,
         ),
@@ -415,6 +421,7 @@ export const actionChangeStrokeColor = register<
   PanelComponent: ({ elements, appState, updateData, app }) => {
     const { stylesPanelMode } = getStylesPanelInfo(app);
     const target = resolveColorTarget(appState, elements, "strokeColor");
+    const editorSelection = useAtomValue(editorSelectionColorAtom);
     // a note has no stroke: its "stroke" is the ink of its text and footer
     const label =
       target.kind === "sticky" ? t("labels.textColor") : t("labels.stroke");
@@ -429,14 +436,24 @@ export const actionChangeStrokeColor = register<
           excludedColors={target.excludedColors}
           type="elementStroke"
           label={label}
-          color={getFormValue(
-            elements,
-            app,
-            (element) => element.strokeColor,
-            true,
-            (hasSelection) => (!hasSelection ? target.currentValue : null),
-          )}
-          onChange={(color) => updateData({ color })}
+          color={
+            appState.editingTextElement && editorSelection
+              ? editorSelection.color
+              : getFormValue(
+                  elements,
+                  app,
+                  (element) => element.strokeColor,
+                  true,
+                  (hasSelection) =>
+                    !hasSelection ? target.currentValue : null,
+                )
+          }
+          onChange={(color) => {
+            // just what's selected in the text editor, or all of the text
+            if (!app.text.setEditorSelectionColor?.(color)) {
+              updateData({ color });
+            }
+          }}
           elements={elements}
           appState={appState}
           updateData={updateData}
