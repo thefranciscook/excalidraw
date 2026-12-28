@@ -66,7 +66,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
-const { mergeElements, diffElements, restoreTo, clientIsBehind, pruneTombstones, createJournal } = require("./scene");
+const { mergeElements, stampAuthors, fillAuthors, diffElements, restoreTo, clientIsBehind, pruneTombstones, createJournal } = require("./scene");
 const { createVersions } = require("./versions");
 const { createShares, guestAuthor, validGuestElements, sharedScene } = require("./shares");
 
@@ -212,7 +212,7 @@ const duplicateBoard = (board) =>
 const commit = (id, elements, author, { appState, note } = {}) => {
   const board = readBoard(id);
   if (!board) return null;
-  const merged = mergeElements(board.elements, elements);
+  const merged = mergeElements(board.elements, stampAuthors(board.elements, elements, author));
   const changes = diffElements(board.elements, merged);
   const nextAppState = appState || board.appState || {};
   const appStateChanged = appState && JSON.stringify(appState) !== JSON.stringify(board.appState || {});
@@ -455,6 +455,18 @@ const listBoardIds = () =>
     .readdirSync(BOARDS_DIR)
     .filter((f) => f.endsWith(".json"))
     .map((f) => f.slice(0, -5));
+
+// Notes from before their authors were kept get them from the journal. Not a
+// change of the board (its rev and versions stay): just a detail it lacked.
+for (const id of listBoardIds()) {
+  try {
+    const board = readBoard(id);
+    const elements = board && fillAuthors(board.elements, journal.since(id, 0));
+    if (elements) writeBoard(id, { ...board, elements });
+  } catch (e) {
+    console.error(`couldn't look up who added the notes of board ${id}:`, e.message);
+  }
+}
 
 // VERSION_MINUTES: at most one version per board in this many minutes (default 10)
 const VERSION_MINUTES = Number(process.env.VERSION_MINUTES) > 0 ? Number(process.env.VERSION_MINUTES) : 10;

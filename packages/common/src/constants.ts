@@ -230,18 +230,11 @@ export const STICKY_NOTE_FALLBACK_FONT_SIZE = 28;
 export const STICKY_NOTE_FONT_STEP = 2;
 export const STICKY_NOTE_PADDING = 16;
 /**
- * The creation-date footer: a 20px text row under the label body plus a 12px
- * gap above it, inside the note's bottom padding. Reserved for every note —
- * also when `created` is unknown — so geometry never depends on data
- * availability. The label is chosen by width bucket, never measured, so
- * painting stays measurement-free (the server has no text measurer):
- * `minBodyWidthForYear` is the worst case ("30 May 2026") in the system sans
- * stack at 12px, with margin for wider fallbacks such as DejaVu Sans.
- */
-/**
- * The creation-date footer of a sticky note. The label body ends `height`
- * above the note's bottom padding, and the date's baseline sits
- * `baselineFromBottom` above the note's bottom edge — so the 12px glyphs
+ * The author footer of a sticky note (see `getStickyNoteFooter`): a text row
+ * reserved below the label body of every note, whether or not it shows an
+ * author, so that a note's geometry doesn't depend on who added it. The label
+ * body ends `height` above the note's bottom padding, and the name's baseline
+ * sits `baselineFromBottom` above the note's bottom edge — so the 12px glyphs
  * (~9px above the baseline, ~3px below) end up roughly 11px from the edge
  * with a ~13px gap to the label body above them.
  */
@@ -251,7 +244,8 @@ export const STICKY_NOTE_FOOTER = {
   fontFamily: "Helvetica, Arial, sans-serif",
   baselineFromBottom: 14,
   opacity: 1,
-  minBodyWidthForYear: 80,
+  /** estimated, for cutting long names: painting stays measurement-free */
+  charWidth: 6.6,
 } as const;
 /**
  * outer height → label body height: top + bottom padding + footer. The body
@@ -261,6 +255,14 @@ export const STICKY_NOTE_FOOTER = {
 export const STICKY_NOTE_BODY_INSET_Y =
   STICKY_NOTE_PADDING * 2 + STICKY_NOTE_FOOTER.height;
 export const DEFAULT_STICKY_NOTE_SIZE = 250;
+/**
+ * The gap between notes laid out side by side. Notes are as wide as one, two,
+ * three… default notes with the gaps between them, so that they line up (see
+ * `snapStickyNoteWidth`).
+ */
+export const STICKY_NOTE_GUTTER = 30;
+/** of a new label; it's centered vertically */
+export const STICKY_NOTE_TEXT_ALIGN = "left";
 // floor for a finalized note's width and base height; the UI floor is font-aware
 // on top of it (see `getStickyNoteMinSize`)
 export const STICKY_NOTE_MIN_SIZE = 75;

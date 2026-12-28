@@ -13,6 +13,7 @@ import {
   HYPERLINK_TOOLTIP_DELAY,
   KEYS,
   getTargetWindow,
+  type Bounds,
 } from "@excalidraw/common";
 
 import { getElementAbsoluteCoords } from "@excalidraw/element";
@@ -441,8 +442,13 @@ export const getContextMenuLabel = (
 };
 
 let HYPERLINK_TOOLTIP_TIMEOUT_ID: number | null = null;
+/** an element with a link, or a link in the scene within `bounds` */
+type LinkTooltipTarget =
+  | NonDeletedExcalidrawElement
+  | { link: string; bounds: Bounds };
+
 export const showHyperlinkTooltip = (
-  element: NonDeletedExcalidrawElement,
+  element: LinkTooltipTarget,
   appState: AppState,
   elementsMap: ElementsMap,
   ownerDocument: Document,
@@ -475,7 +481,7 @@ export const showHyperlinkTooltip = (
 };
 
 const renderTooltip = (
-  element: NonDeletedExcalidrawElement,
+  element: LinkTooltipTarget,
   appState: AppState,
   elementsMap: ElementsMap,
   ownerDocument: Document,
@@ -500,13 +506,24 @@ const renderTooltip = (
     ? t("labels.link.goToElement")
     : element.link;
 
-  const [x1, y1, x2, y2] = getElementAbsoluteCoords(element, elementsMap);
+  let linkX: number;
+  let linkY: number;
+  let linkWidth: number;
+  let linkHeight: number;
+  if ("bounds" in element) {
+    const [x1, y1, x2, y2] = element.bounds;
+    [linkX, linkY] = [x1, y1];
+    linkWidth = (x2 - x1) * appState.zoom.value;
+    linkHeight = (y2 - y1) * appState.zoom.value;
+  } else {
+    const [x1, y1, x2, y2] = getElementAbsoluteCoords(element, elementsMap);
 
-  const [linkX, linkY, linkWidth, linkHeight] = getLinkHandleFromCoords(
-    [x1, y1, x2, y2],
-    element.angle,
-    appState,
-  );
+    [linkX, linkY, linkWidth, linkHeight] = getLinkHandleFromCoords(
+      [x1, y1, x2, y2],
+      element.angle,
+      appState,
+    );
+  }
 
   const linkViewportCoords = sceneCoordsToViewportCoords(
     { sceneX: linkX, sceneY: linkY },

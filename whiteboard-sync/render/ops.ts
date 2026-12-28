@@ -19,6 +19,7 @@ import {
   isBoundToContainer,
   isFrameLikeElement,
   isLinearElement,
+  isStickyNoteElement,
   isTextElement,
   newTextElement,
   normalizeTextStyles,
@@ -27,6 +28,7 @@ import {
   remapTextStyles,
   Scene,
   setTextStyle,
+  snapStickyNoteWidth,
   syncInvalidIndices,
   syncMovedIndices,
   updateBoundElements,
@@ -36,6 +38,7 @@ import {
   DEFAULT_FONT_FAMILY,
   randomId,
   ROUNDNESS,
+  STICKY_NOTE_TEXT_ALIGN,
 } from "@excalidraw/common";
 import { restoreElements } from "@excalidraw/excalidraw/data/restore";
 import { Fonts } from "@excalidraw/excalidraw/fonts";
@@ -661,6 +664,9 @@ const runOps = async (
           props: pick(textProps, [...TEXT_STYLE_NAMES, "styles"]),
           label: s.type !== "text",
         });
+      }
+      if (s.type === "stickynote" && s.width !== undefined) {
+        s.width = snapStickyNoteWidth(Number(s.width) || 0);
       }
       if (s.type === "text") {
         delete s.height; // texts are as tall as their lines
@@ -1293,6 +1299,9 @@ const runOps = async (
       ...pick(u, STYLE_PROPS),
       ...pick(u, GEOMETRY_PROPS),
     };
+    if (isStickyNoteElement(el) && changes.width !== undefined) {
+      changes.width = snapStickyNoteWidth(Number(changes.width) || 0);
+    }
     if (u.roundness !== undefined) {
       changes.roundness = toRoundness(u.roundness, el.type);
     }
@@ -1396,7 +1405,9 @@ const runOps = async (
           x: el.x,
           y: el.y,
           containerId: el.id,
-          textAlign: "center",
+          textAlign: isStickyNoteElement(el)
+            ? STICKY_NOTE_TEXT_ALIGN
+            : "center",
           verticalAlign: "middle",
           strokeColor: el.strokeColor,
           frameId: el.frameId,

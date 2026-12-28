@@ -8,6 +8,7 @@ import {
   STICKY_NOTE_MIN_FONT_SIZE,
   STICKY_NOTE_BODY_INSET_Y,
   STICKY_NOTE_FOOTER,
+  STICKY_NOTE_GUTTER,
   STICKY_NOTE_MIN_SIZE,
   STICKY_NOTE_PADDING,
   VERTICAL_ALIGN,
@@ -24,6 +25,7 @@ import { vi } from "vitest";
 
 import { Scene } from "../Scene";
 import { intersectElementWithLineSegment } from "../collision";
+import { duplicateElement } from "../duplicate";
 import { newElementWith } from "../mutateElement";
 import {
   newElement,
@@ -34,11 +36,11 @@ import { resizeMultipleElements, resizeSingleElement } from "../resizeElements";
 import {
   getStickyNoteLayout,
   getStickyNoteCornerRadius,
-  getStickyNoteDateLabel,
   getStickyNoteFooter,
   getStickyNoteMinSize,
   syncStickyNoteInk,
   normalizeStickyNoteFontSize,
+  snapStickyNoteWidth,
   updateStickyNoteLayout,
 } from "../stickyNote";
 import * as textMeasurements from "../textMeasurements";
@@ -57,6 +59,9 @@ import type {
 } from "../types";
 
 const STICKY_FONT_SIZE = 28;
+/** the next width up from the default one: two notes and the gap between them */
+const DOUBLE_WIDTH = DEFAULT_STICKY_NOTE_SIZE * 2 + STICKY_NOTE_GUTTER;
+const DOUBLE_SCALE = DOUBLE_WIDTH / DEFAULT_STICKY_NOTE_SIZE;
 
 const getSticky = (scene: Scene, id: string) =>
   scene.getNonDeletedElement(id) as NonDeleted<ExcalidrawStickyNoteElement>;
@@ -310,7 +315,8 @@ describe("sticky note text layout", () => {
     const expectedLayout = getStickyNoteLayout(
       {
         ...sticky,
-        width: nextWidth,
+        // notes aren't narrower than the default
+        width: DEFAULT_STICKY_NOTE_SIZE,
         height: nextHeight,
         baseHeight: nextHeight,
       },
@@ -330,7 +336,7 @@ describe("sticky note text layout", () => {
     const updatedSticky = getSticky(scene, stickyId);
     const updatedText = getBoundText(scene, textId);
 
-    expect(updatedSticky.width).toBe(nextWidth);
+    expect(updatedSticky.width).toBe(DEFAULT_STICKY_NOTE_SIZE);
     // the note refuses to shrink below its content, but the user's intent is
     // remembered as the base: delete the text later and it snaps to 250
     expect(updatedSticky.baseHeight).toBe(nextHeight);
@@ -364,11 +370,13 @@ describe("sticky note text layout", () => {
     const updatedSticky = getSticky(scene, stickyId);
     const updatedText = getBoundText(scene, textId);
 
-    expect(updatedSticky.width).toBe(500);
-    expect(updatedSticky.height).toBe(500);
-    expect(updatedSticky.baseHeight).toBe(500);
-    expect(updatedText.baseFontSize).toBe(STICKY_FONT_SIZE * 2);
-    expect(updatedText.fontSize).toBe(STICKY_FONT_SIZE * 2);
+    expect(updatedSticky.width).toBe(DOUBLE_WIDTH);
+    expect(updatedSticky.height).toBe(DOUBLE_WIDTH);
+    expect(updatedSticky.baseHeight).toBe(DOUBLE_WIDTH);
+    expect(updatedText.baseFontSize).toBeCloseTo(
+      STICKY_FONT_SIZE * DOUBLE_SCALE,
+    );
+    expect(updatedText.fontSize).toBeCloseTo(STICKY_FONT_SIZE * DOUBLE_SCALE);
   });
 
   it("keeps the base height on a width-only drag of a content-grown note", () => {
@@ -395,7 +403,7 @@ describe("sticky note text layout", () => {
 
     const updatedSticky = getSticky(scene, stickyId);
 
-    expect(updatedSticky.width).toBe(400);
+    expect(updatedSticky.width).toBe(DOUBLE_WIDTH);
     expect(updatedSticky.baseHeight).toBe(DEFAULT_STICKY_NOTE_SIZE);
     expect(updatedSticky.height).toBeGreaterThan(updatedSticky.baseHeight);
     expect(updatedSticky.y).toBe(100);
@@ -408,7 +416,7 @@ describe("sticky note text layout", () => {
     const originalSticky = { ...sticky };
     const originalElementsMap = arrayToMap([originalSticky, { ...text }]);
 
-    // first pointer-move with Shift: everything scales ×2
+    // first pointer-move with Shift: everything scales up
     resizeSingleElement(
       500,
       500,
@@ -419,11 +427,13 @@ describe("sticky note text layout", () => {
       "se",
       { shouldMaintainAspectRatio: true },
     );
-    expect(getSticky(scene, stickyId).baseHeight).toBe(500);
-    expect(getBoundText(scene, textId).baseFontSize).toBe(STICKY_FONT_SIZE * 2);
+    expect(getSticky(scene, stickyId).baseHeight).toBe(DOUBLE_WIDTH);
+    expect(getBoundText(scene, textId).baseFontSize).toBeCloseTo(
+      STICKY_FONT_SIZE * DOUBLE_SCALE,
+    );
 
     // Shift released, same gesture: the ceiling goes back to the
-    // gesture-start value instead of compounding from the live 56
+    // gesture-start value instead of compounding from the live one
     resizeSingleElement(
       400,
       300,
@@ -433,7 +443,7 @@ describe("sticky note text layout", () => {
       scene,
       "se",
     );
-    expect(getSticky(scene, stickyId).width).toBe(400);
+    expect(getSticky(scene, stickyId).width).toBe(DOUBLE_WIDTH);
     expect(getSticky(scene, stickyId).baseHeight).toBe(300);
     expect(getBoundText(scene, textId).baseFontSize).toBe(STICKY_FONT_SIZE);
     expect(getBoundText(scene, textId).fontSize).toBe(STICKY_FONT_SIZE);
@@ -580,11 +590,13 @@ describe("sticky note text layout", () => {
 
     const updatedSticky = getSticky(scene, stickyId);
     const updatedText = getBoundText(scene, textId);
-    expect(updatedSticky.width).toBe(500);
-    expect(updatedSticky.height).toBe(500);
-    expect(updatedSticky.baseHeight).toBe(500);
-    expect(updatedText.baseFontSize).toBe(STICKY_FONT_SIZE * 2);
-    expect(updatedText.fontSize).toBe(STICKY_FONT_SIZE * 2);
+    expect(updatedSticky.width).toBe(DOUBLE_WIDTH);
+    expect(updatedSticky.height).toBe(DOUBLE_WIDTH);
+    expect(updatedSticky.baseHeight).toBe(DOUBLE_WIDTH);
+    expect(updatedText.baseFontSize).toBeCloseTo(
+      STICKY_FONT_SIZE * DOUBLE_SCALE,
+    );
+    expect(updatedText.fontSize).toBeCloseTo(STICKY_FONT_SIZE * DOUBLE_SCALE);
   });
 
   it("uses the requested height as the base on a free multi-select resize of an empty note", () => {
@@ -617,7 +629,7 @@ describe("sticky note text layout", () => {
     );
 
     const updated = getSticky(scene, sticky.id);
-    expect(updated.width).toBe(500);
+    expect(updated.width).toBe(DOUBLE_WIDTH);
     expect(updated.height).toBe(375);
     expect(updated.baseHeight).toBe(375);
   });
@@ -835,7 +847,7 @@ describe("sticky note text layout", () => {
     );
 
     const resized = getSticky(scene, stickyId);
-    expect(resized.width).toBe(minSize.width);
+    expect(resized.width).toBe(DEFAULT_STICKY_NOTE_SIZE);
     expect(resized.baseHeight).toBe(minSize.height);
     expect(resized.height).toBe(minSize.height);
     scene.destroy();
@@ -843,7 +855,7 @@ describe("sticky note text layout", () => {
 
   it("flips a proportional corner resize over the far side, like a rectangle", () => {
     // the SE corner dragged up past the top edge: the note mirrors over its
-    // top side at the dragged size (clamping the axes one by one used to pin
+    // top side at the size dragged to (clamping the axes one by one used to pin
     // the height at its minimum under a still-growing width)
     const { scene, stickyId, textId } = createStickyWithText("A");
     const sticky = getSticky(scene, stickyId);
@@ -864,12 +876,12 @@ describe("sticky note text layout", () => {
 
     const resized = getSticky(scene, stickyId);
     const text = getBoundText(scene, textId);
-    expect(resized.width).toBe(400);
-    expect(resized.height).toBe(400);
+    expect(resized.width).toBe(DOUBLE_WIDTH);
+    expect(resized.height).toBe(DOUBLE_WIDTH);
     expect(resized.x).toBe(100);
     // mirrored over the original top edge (y = 100)
-    expect(resized.y).toBe(100 - 400);
-    expect(text.baseFontSize).toBeCloseTo(STICKY_FONT_SIZE * (400 / 250));
+    expect(resized.y).toBe(100 - DOUBLE_WIDTH);
+    expect(text.baseFontSize).toBeCloseTo(STICKY_FONT_SIZE * DOUBLE_SCALE);
     // the label is laid out inside the flipped note, upright
     expect(text.angle).toBe(0);
     expect(text.y).toBeGreaterThan(resized.y);
@@ -911,9 +923,9 @@ describe("sticky note text layout", () => {
       scene.getNonDeletedElements().map((element) => ({ ...element })),
     );
 
-    // the east edge dragged left, 300px past the west edge
+    // the east edge dragged left, 500px past the west edge
     resizeSingleElement(
-      -300,
+      -500,
       sticky.height,
       sticky,
       { ...sticky },
@@ -923,9 +935,9 @@ describe("sticky note text layout", () => {
     );
 
     const resized = getSticky(scene, stickyId);
-    expect(resized.width).toBe(300);
+    expect(resized.width).toBe(DOUBLE_WIDTH);
     expect(resized.height).toBe(DEFAULT_STICKY_NOTE_SIZE);
-    expect(resized.x).toBe(100 - 300);
+    expect(resized.x).toBe(100 - DOUBLE_WIDTH);
     scene.destroy();
   });
 
@@ -936,7 +948,7 @@ describe("sticky note text layout", () => {
       scene.getNonDeletedElements().map((element) => ({ ...element })),
     );
 
-    // just past the west edge: the mirrored note is the minimum wide
+    // just past the west edge: the mirrored note is as narrow as notes get
     resizeSingleElement(
       -10,
       sticky.height,
@@ -948,8 +960,8 @@ describe("sticky note text layout", () => {
     );
 
     const resized = getSticky(scene, stickyId);
-    expect(resized.width).toBe(STICKY_NOTE_MIN_SIZE);
-    expect(resized.x).toBe(100 - STICKY_NOTE_MIN_SIZE);
+    expect(resized.width).toBe(DEFAULT_STICKY_NOTE_SIZE);
+    expect(resized.x).toBe(100 - DEFAULT_STICKY_NOTE_SIZE);
     scene.destroy();
   });
 
@@ -1030,56 +1042,87 @@ describe("sticky note text layout", () => {
   );
 });
 
-describe("sticky note creation date", () => {
-  // local noon, so the calendar day is the same in every time zone
-  const NOW = new Date(2026, 8, 8, 12).getTime();
-  const at = (year: number, month: number, day: number) =>
-    new Date(year, month, day, 12).getTime();
-
-  it("formats an absolute date, short while the year is the current one", () => {
-    expect(getStickyNoteDateLabel(at(2026, 8, 7), { now: NOW })).toBe("7 Sep");
-    expect(getStickyNoteDateLabel(at(2025, 11, 31), { now: NOW })).toBe(
-      "31 Dec 2025",
-    );
-    expect(
-      getStickyNoteDateLabel(at(2025, 11, 31), { now: NOW, short: true }),
-    ).toBe("31 Dec");
-    // a creator's clock ahead of ours is still a date
-    expect(getStickyNoteDateLabel(at(2027, 0, 1), { now: NOW })).toBe(
-      "1 Jan 2027",
-    );
+describe("sticky note widths", () => {
+  it("are one, two, three… default notes with the gutters between them", () => {
+    const step = DEFAULT_STICKY_NOTE_SIZE + STICKY_NOTE_GUTTER;
+    for (const [width, notes] of [
+      [0, 1],
+      [NaN, 1],
+      [DEFAULT_STICKY_NOTE_SIZE, 1],
+      [DEFAULT_STICKY_NOTE_SIZE + step * 0.4, 1],
+      [DEFAULT_STICKY_NOTE_SIZE + step * 0.6, 2],
+      [DOUBLE_WIDTH, 2],
+      [800, 3],
+    ]) {
+      expect(snapStickyNoteWidth(width)).toBe(
+        DEFAULT_STICKY_NOTE_SIZE + (notes - 1) * step,
+      );
+    }
+    // no narrower than its text needs
+    expect(snapStickyNoteWidth(100, 300)).toBe(DOUBLE_WIDTH);
   });
 
-  it.each([null, NaN, Infinity, 8.64e15 + 1])(
-    "hides an unknown or invalid timestamp: %s",
-    (created) => {
-      expect(getStickyNoteDateLabel(created, { now: NOW })).toBeNull();
-    },
-  );
+  it("don't change with the height", () => {
+    const { scene, stickyId } = createStickyWithText("A");
+    const sticky = getSticky(scene, stickyId);
+    // (a note from before widths were snapped)
+    scene.mutateElement(sticky, { width: 340 });
+    const elementsMap = arrayToMap(
+      scene.getNonDeletedElements().map((element) => ({ ...element })),
+    );
+    resizeSingleElement(
+      340,
+      400,
+      sticky,
+      { ...sticky },
+      elementsMap,
+      scene,
+      "s",
+    );
+    expect(getSticky(scene, stickyId)).toMatchObject({
+      width: 340,
+      height: 400,
+    });
+    scene.destroy();
+  });
+});
 
-  it("picks the footer form by width bucket, without measuring", () => {
-    const created = at(2025, 4, 30);
-    const footer = (width: number, height = DEFAULT_STICKY_NOTE_SIZE) =>
-      getStickyNoteFooter({ created, width, height }, NOW);
-    const yearWidth =
-      STICKY_NOTE_PADDING * 2 + STICKY_NOTE_FOOTER.minBodyWidthForYear;
+describe("sticky note author", () => {
+  const footer = (
+    author: string | undefined,
+    width = DEFAULT_STICKY_NOTE_SIZE,
+    height = DEFAULT_STICKY_NOTE_SIZE,
+  ) => getStickyNoteFooter({ author, width, height });
 
-    expect(footer(DEFAULT_STICKY_NOTE_SIZE)).toEqual({
-      text: "30 May 2025",
+  it("shows who added the note, if the server says it's someone else", () => {
+    expect(footer("Anna")).toEqual({
+      text: "Anna",
       x: DEFAULT_STICKY_NOTE_SIZE - STICKY_NOTE_PADDING,
       y: DEFAULT_STICKY_NOTE_SIZE - STICKY_NOTE_FOOTER.baselineFromBottom,
     });
-    expect(footer(yearWidth)?.text).toBe("30 May 2025");
-    expect(footer(yearWidth - 1)?.text).toBe("30 May");
-    // the data floor always fits the short form
-    expect(footer(STICKY_NOTE_MIN_SIZE, STICKY_NOTE_MIN_SIZE)?.text).toBe(
-      "30 May",
+    expect(footer(undefined)).toBeNull();
+    expect(footer("  ")).toBeNull();
+    expect(footer(42 as any)).toBeNull();
+    // the 0×0 creation draft paints no footer
+    expect(footer("Anna", 0, 0)).toBeNull();
+  });
+
+  it("cuts a name that's wider than the note", () => {
+    const text = footer("A very long name ".repeat(5))!.text;
+    expect(text).toMatch(/^A very long name .*…$/);
+    expect(text.length * STICKY_NOTE_FOOTER.charWidth).toBeLessThanOrEqual(
+      DEFAULT_STICKY_NOTE_SIZE - STICKY_NOTE_PADDING * 2,
     );
-    // the 0×0 creation draft paints no footer, nor does an unknown date
-    expect(footer(0, 0)).toBeNull();
-    expect(
-      getStickyNoteFooter({ created: null, width: 250, height: 250 }, NOW),
-    ).toBeNull();
+  });
+
+  it("isn't copied to duplicates", () => {
+    const note = {
+      ...newStickyNoteElement({ type: "stickynote", x: 0, y: 0 }),
+      author: "Anna",
+    };
+    expect(duplicateElement(null, new Map(), note)).not.toHaveProperty(
+      "author",
+    );
   });
 
   it("reserves the footer below the label body", () => {

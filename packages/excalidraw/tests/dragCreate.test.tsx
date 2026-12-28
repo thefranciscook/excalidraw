@@ -5,7 +5,6 @@ import {
   DEFAULT_STICKY_NOTE_SIZE,
   KEYS,
   STICKY_NOTE_BODY_INSET_Y,
-  STICKY_NOTE_MIN_SIZE,
   reseed,
 } from "@excalidraw/common";
 
@@ -338,37 +337,48 @@ describe("Test dragCreate", () => {
       fireEvent.pointerUp(canvas, { clientX: 320, clientY: 320 });
       await getTextEditor();
 
-      // on release it grows to the minimum, away from the origin corner: one
-      // 25px line at the default 20px ceiling plus padding and the date footer
-      // high — and as wide, since a plain drag is proportional and the square
-      // survives the snap
+      // on release it grows to the narrowest a note gets, away from the origin
+      // corner — and as high, since a plain drag is proportional and the
+      // square survives the snap
       const stickyNote = h.elements.find(
         (element) => element.type === "stickynote",
       ) as ExcalidrawStickyNoteElement;
       expect(stickyNote.x).toBe(300);
       expect(stickyNote.y).toBe(300);
-      expect(stickyNote.width).toBe(25 + STICKY_NOTE_BODY_INSET_Y);
-      expect(stickyNote.height).toBe(25 + STICKY_NOTE_BODY_INSET_Y);
-      expect(stickyNote.baseHeight).toBe(25 + STICKY_NOTE_BODY_INSET_Y);
+      expect(stickyNote.width).toBe(DEFAULT_STICKY_NOTE_SIZE);
+      expect(stickyNote.height).toBe(DEFAULT_STICKY_NOTE_SIZE);
+      expect(stickyNote.baseHeight).toBe(DEFAULT_STICKY_NOTE_SIZE);
     });
 
     it("sizes the minimum note to fit one line at a large font ceiling", async () => {
       const { getByToolName, container } = await render(<Excalidraw />);
-      // a 60px line (48 × 1.25) plus padding and the date footer high — and as
-      // wide, since a plain drag is proportional
+      // a 60px line (48 × 1.25) plus padding and the footer high; with Shift,
+      // as a plain drag is proportional
       API.setAppState({ currentItemFontSize: 48 });
       fireEvent.click(getByToolName("stickynote"));
 
       const canvas = container.querySelector("canvas.interactive")!;
-      fireEvent.pointerDown(canvas, { clientX: 300, clientY: 300 });
-      fireEvent.pointerMove(canvas, { clientX: 320, clientY: 320 });
-      fireEvent.pointerUp(canvas, { clientX: 320, clientY: 320 });
+      fireEvent.pointerDown(canvas, {
+        clientX: 300,
+        clientY: 300,
+        shiftKey: true,
+      });
+      fireEvent.pointerMove(canvas, {
+        clientX: 320,
+        clientY: 320,
+        shiftKey: true,
+      });
+      fireEvent.pointerUp(canvas, {
+        clientX: 320,
+        clientY: 320,
+        shiftKey: true,
+      });
       const editor = await getTextEditor();
 
       const stickyNote = h.elements.find(
         (element) => element.type === "stickynote",
       ) as ExcalidrawStickyNoteElement;
-      expect(stickyNote.width).toBe(60 + STICKY_NOTE_BODY_INSET_Y);
+      expect(stickyNote.width).toBe(DEFAULT_STICKY_NOTE_SIZE);
       expect(stickyNote.height).toBe(60 + STICKY_NOTE_BODY_INSET_Y);
 
       // one line fits without growing the note
@@ -397,10 +407,10 @@ describe("Test dragCreate", () => {
       fireEvent.pointerUp(canvas, { clientX: 340, clientY: 320 });
       await getTextEditor();
 
-      // the two minimums differ; the square survives the snap
+      // the square survives the snap to a note's width
       const note = h.elements.find((element) => element.type === "stickynote")!;
-      expect(note.width).toBe(25 + STICKY_NOTE_BODY_INSET_Y);
-      expect(note.height).toBe(25 + STICKY_NOTE_BODY_INSET_Y);
+      expect(note.width).toBe(DEFAULT_STICKY_NOTE_SIZE);
+      expect(note.height).toBe(DEFAULT_STICKY_NOTE_SIZE);
     });
 
     it("drags out a free-form note with Shift", async () => {
@@ -429,9 +439,9 @@ describe("Test dragCreate", () => {
       });
       await getTextEditor();
 
-      // each side snaps to its own minimum
+      // the width snaps to a note's, the height to its minimum
       const note = h.elements.find((element) => element.type === "stickynote")!;
-      expect(note.width).toBe(STICKY_NOTE_MIN_SIZE);
+      expect(note.width).toBe(DEFAULT_STICKY_NOTE_SIZE);
       expect(note.height).toBe(25 + STICKY_NOTE_BODY_INSET_Y);
     });
 
@@ -451,7 +461,7 @@ describe("Test dragCreate", () => {
       // the bottom-right corner is where the pointer went down
       expect(stickyNote.x + stickyNote.width).toBe(300);
       expect(stickyNote.y + stickyNote.height).toBe(300);
-      expect(stickyNote.width).toBe(25 + STICKY_NOTE_BODY_INSET_Y);
+      expect(stickyNote.width).toBe(DEFAULT_STICKY_NOTE_SIZE);
     });
   });
 

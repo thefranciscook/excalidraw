@@ -20,7 +20,11 @@ import {
   BOLD_STROKE_RATIO,
   getStyledRuns,
   getTextFromElements,
+  findTextLinks,
   getTextStyleAt,
+  hasTextLinks,
+  mapShownTextToOriginal,
+  setTextLinksExpanded,
   getUnderlineMetrics,
   originalContainerCache,
   parseMarkdownStrikethrough,
@@ -136,6 +140,17 @@ const getLineDirection = (text: string, offset: number) => {
   );
 
   return isRTL(hardLineText) ? "rtl" : "ltr";
+};
+
+/** the lines of a text as it shows, with their offsets in it */
+const getTextLines = (text: string) => {
+  let start = 0;
+  return text.split("\n").map((line) => {
+    const end = start + line.length;
+    const range = { text: line, start, end };
+    start = end + 1;
+    return range;
+  });
 };
 
 const getCaretBoundaryOffsets = (text: string) => {
@@ -307,6 +322,10 @@ export const textWysiwyg = ({
   /** range of `originalText` to select (takes precedence over the caret) */
   initialSelection?: { start: number; end: number } | null;
 }): SubmitHandler => {
+  // the editor shows (and lays out) addresses in full
+  const shownText = element.text;
+  setTextLinksExpanded(element.id, true);
+
   const ownerDocument = excalidrawContainer?.ownerDocument ?? document;
   const ownerWindow = ownerDocument.defaultView ?? window;
   // the editor's box: the part of the canvas a caret is revealed into (see
@@ -536,6 +555,14 @@ export const textWysiwyg = ({
         ),
         opacity: updatedTextElement.opacity / 100,
       });
+      // the browser breaks long addresses elsewhere than the canvas does, which
+      // can take it another line: show it, rather than cut it off
+      if (
+        editable.style.whiteSpace === "pre-wrap" &&
+        editable.scrollHeight > editable.clientHeight
+      ) {
+        editable.style.height = `${editable.scrollHeight}px`;
+      }
       currentTextLayout = {
         angle: angle as Radians,
         font,
@@ -845,18 +872,45 @@ export const textWysiwyg = ({
     );
     const localX = unrotatedX - layout.x;
     const localY = unrotatedY - layout.y;
-    const lines = getWrappedTextLines(
-      editable.value,
-      layout.font,
-      whiteSpace === "pre-wrap" ? layout.width : Infinity,
-      app.renderEnvironment,
-    );
+    // addresses are still shortened in the text that was clicked
+    const shown = hasTextLinks(editable.value)
+      ? mapShownTextToOriginal(shownText, editable.value)
+      : null;
+    const lines = shown
+      ? getTextLines(shownText)
+      : getWrappedTextLines(
+          editable.value,
+          layout.font,
+          whiteSpace === "pre-wrap" ? layout.width : Infinity,
+          app.renderEnvironment,
+        );
+    /** offset in the edited text of one in `lines` */
+    const toCaretIndex = (offset: number) => {
+      if (!shown) {
+        return offset;
+      }
+      const { map, icons } = shown;
+      const icon = icons.find(
+        ({ index }) => index === offset || index === offset - 1,
+      );
+      if (icon) {
+        return icon.link.end;
+      }
+      return offset < map.length && map[offset] !== -1
+        ? map[offset]
+        : offset > 0 && map[offset - 1] !== -1
+        ? map[offset - 1] + 1
+        : Math.max(0, ...map.subarray(0, offset)) + (offset > 0 ? 1 : 0);
+    };
     const lineIndex = Math.max(
       0,
       Math.min(lines.length - 1, Math.floor(localY / layout.lineHeightPx)),
     );
     const line = lines[lineIndex];
-    const direction = getLineDirection(editable.value, line.start);
+    const direction = getLineDirection(
+      shown ? shownText : editable.value,
+      line.start,
+    );
     const lineWidth = getLineWidth(
       line.text,
       layout.font,
@@ -871,7 +925,7 @@ export const textWysiwyg = ({
     const relativeX = localX - lineStartX;
 
     if (!line.text) {
-      return line.start;
+      return toCaretIndex(line.start);
     }
 
     const lineCaretOffset = getLineCaretOffsetFromNativeLayout({
@@ -883,7 +937,7 @@ export const textWysiwyg = ({
       ownerDocument,
     });
 
-    return line.start + (lineCaretOffset || 0);
+    return toCaretIndex(line.start + (lineCaretOffset || 0));
   };
 
   /**
@@ -1253,13 +1307,7 @@ export const textWysiwyg = ({
       event.code === CODES.EIGHT
     ) {
       event.preventDefault();
-      applyTextEdit(
-        getToggleBulletsEdit(
-          editable.value,
-          editable.selectionStart,
-          editable.selectionEnd,
-        ),
-      );
+      toggleBullets();
     } else if (
       (event.key === KEYS.ENTER ||
         event.key === KEYS.BACKSPACE ||
@@ -1297,6 +1345,37 @@ export const textWysiwyg = ({
       );
     }
   };
+
+  // Ctrl/Cmd+click on an address opens it (its icon only shows once the text
+  // isn't edited)
+  editable.onclick = (event) => {
+    const { selectionStart, selectionEnd, value } = editable;
+    if (!event[KEYS.CTRL_OR_CMD] || selectionStart !== selectionEnd) {
+      return;
+    }
+    const link = findTextLinks(value).find(
+      ({ start, end }) => start <= selectionStart && selectionStart <= end,
+    );
+    const textElement = app.scene.getNonDeletedElement(element.id);
+    if (link && textElement) {
+      event.preventDefault();
+      app.openLink(textElement, link.href, event);
+    }
+  };
+
+  /** bullets the selected lines, or removes their bullets */
+  const toggleBullets = () => {
+    // (the button that does it takes the focus)
+    editable.focus({ preventScroll: true });
+    applyTextEdit(
+      getToggleBulletsEdit(
+        editable.value,
+        editable.selectionStart,
+        editable.selectionEnd,
+      ),
+    );
+  };
+  app.text.toggleEditorBullets = toggleBullets;
 
   /**
    * Edits the text as typing would: the edit can be undone (Ctrl/Cmd+Z) with
@@ -1496,6 +1575,11 @@ export const textWysiwyg = ({
   };
 
   const cleanup = () => {
+    setTextLinksExpanded(element.id, false);
+    if (app.text.toggleEditorBullets === toggleBullets) {
+      app.text.toggleEditorBullets = null;
+    }
+
     // remove events to ensure they don't late-fire
     editable.onblur = null;
     editable.oninput = null;

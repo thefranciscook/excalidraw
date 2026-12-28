@@ -6,6 +6,8 @@ import path from "node:path";
 
 import {
   mergeElements,
+  stampAuthors,
+  fillAuthors,
   diffElements,
   clientIsBehind,
   pruneTombstones,
@@ -110,6 +112,61 @@ test("old tombstones are pruned, live elements never", () => {
     kept.map((e) => e.id),
     ["1", "3"],
   );
+});
+
+const note = (id, version, extra = {}) =>
+  el(id, version, { type: "stickynote", ...extra });
+
+test("notes get the author who adds them, unless it's the owner", () => {
+  const authorOf = (author, extra) =>
+    stampAuthors([], [note("1", 1, extra)], author)[0].author;
+  assert.equal(authorOf("human"), undefined);
+  assert.equal(authorOf("claude"), "Claude");
+  assert.equal(authorOf("guest"), "Guest");
+  assert.equal(authorOf("guest:Anna"), "Anna");
+  // nobody signs with someone else's name
+  assert.equal(authorOf("guest:Anna", { author: "Bob" }), "Anna");
+  // only notes show who added them
+  assert.deepEqual(stampAuthors([], [el("1", 1)], "claude"), [el("1", 1)]);
+});
+
+test("a note keeps its author, whoever changes it", () => {
+  const stored = [note("1", 1, { author: "Anna" }), note("2", 1)];
+  const saved = stampAuthors(stored, [note("1", 2), note("2", 2)], "claude");
+  assert.deepEqual(
+    mergeElements(stored, saved).map((e) => [e.version, e.author]),
+    [
+      [2, "Anna"],
+      [2, undefined],
+    ],
+  );
+  assert.equal(
+    stampAuthors(stored, [note("2", 2, { author: "Bob" })], "guest")[0].author,
+    undefined,
+  );
+});
+
+test("fillAuthors: older notes get theirs from the journal", () => {
+  const entries = [
+    { rev: 1, author: "human", changes: [{ id: "1", op: "add" }] },
+    {
+      rev: 2,
+      author: "claude",
+      changes: [
+        { id: "1", op: "update" },
+        { id: "2", op: "add" },
+        { id: "3", op: "add" },
+      ],
+    },
+  ];
+  const elements = [note("1", 2), note("2", 1), el("3", 1), note("4", 1)];
+  const filled = fillAuthors(elements, entries);
+  assert.deepEqual(
+    filled.map((e) => e.author),
+    [undefined, "Claude", undefined, undefined],
+  );
+  assert.equal(filled[1].version, 1);
+  assert.equal(fillAuthors(filled, entries), null);
 });
 
 test("journal: append, read since a rev, survive a torn line", () => {

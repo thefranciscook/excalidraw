@@ -1,12 +1,14 @@
 import {
   DEFAULT_ELEMENT_PROPS,
   DEFAULT_STICKY_NOTE_BG,
+  DEFAULT_STICKY_NOTE_SIZE,
   MIN_FONT_SIZE,
   arrayToMap,
   STICKY_NOTE_BODY_INSET_Y,
   STICKY_NOTE_FALLBACK_FONT_SIZE,
   STICKY_NOTE_FOOTER,
   STICKY_NOTE_FONT_STEP,
+  STICKY_NOTE_GUTTER,
   STICKY_NOTE_MAX_FONT_SIZE,
   STICKY_NOTE_MIN_SIZE,
   STICKY_NOTE_MIN_FONT_SIZE,
@@ -24,8 +26,8 @@ import { updateBoundElements } from "./binding";
 import { newElementWith } from "./mutateElement";
 import { getPositionAfterHeightChange } from "./sizeHelpers";
 import { computeBoundTextPosition, getBoundTextElement } from "./textElement";
+import { getShownText } from "./textLinks";
 import { measureText } from "./textMeasurements";
-import { wrapText } from "./textWrapping";
 import { isStickyNoteElement, isTextElement } from "./typeChecks";
 
 import type { RenderEnvironment } from "./renderEnvironment";
@@ -138,7 +140,7 @@ export const getColorUpdate = (
 
 /**
  * A note's ink is one color: the container's `strokeColor` — the seed for a
- * new label and what the creation-date footer paints with — and its label's.
+ * new label and what the author footer paints with — and its label's.
  * Run after a property write to copy the side that changed onto the other;
  * when both changed, or neither (data that drifted), the label wins: it is
  * the text the user styled. A transparent label always takes the note's
@@ -423,75 +425,79 @@ export const getBaseFontSizeUpdate = (
     : { fontSize };
 };
 
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
-
-/**
- * The creation-date label: absolute, so painting needs no clock and exports
- * don't go stale, and short ("7 Sep") while the year is the current one.
- * `null` when the note has no usable timestamp (files restored without one).
- * Fixed English in the viewer's local time zone — the element package has no
- * locale, and the footer is chosen by width bucket rather than measured.
- */
-export const getStickyNoteDateLabel = (
-  created: ExcalidrawStickyNoteElement["created"],
-  { short = false, now = Date.now() }: { short?: boolean; now?: number } = {},
-): string | null => {
-  if (created === null || !Number.isFinite(created)) {
-    return null;
-  }
-  const date = new Date(created);
-  if (Number.isNaN(date.getTime())) {
-    return null;
-  }
-  const label = `${date.getDate()} ${MONTHS[date.getMonth()]}`;
-  const year = date.getFullYear();
-  return short || year === new Date(now).getFullYear()
-    ? label
-    : `${label} ${year}`;
-};
-
 /**
  * What the footer paints and where, in note-local coordinates — shared by the
  * canvas and SVG renderers, which take the font and opacity from
- * `STICKY_NOTE_FOOTER`. `null` for the 0×0 creation draft and anything under
- * the data floor, where the band would overlap the top padding.
+ * `STICKY_NOTE_FOOTER`: who added the note, if it was someone else than the
+ * board's owner (`author`), cut to the note's width. `null` otherwise, and for
+ * the 0×0 creation draft and anything under the data floor, where the band
+ * would overlap the top padding.
  */
 export const getStickyNoteFooter = (
-  element: Pick<ExcalidrawStickyNoteElement, "created" | "width" | "height">,
-  now = Date.now(),
+  element: Pick<ExcalidrawStickyNoteElement, "author" | "width" | "height">,
 ) => {
+  const author =
+    typeof element.author === "string"
+      ? element.author.replace(/\s+/g, " ").trim()
+      : "";
   if (
+    !author ||
     element.width < STICKY_NOTE_MIN_SIZE ||
     element.height < STICKY_NOTE_MIN_SIZE
   ) {
     return null;
   }
-  const text = getStickyNoteDateLabel(element.created, {
-    short:
-      element.width - STICKY_NOTE_PADDING * 2 <
-      STICKY_NOTE_FOOTER.minBodyWidthForYear,
-    now,
-  });
-  if (!text) {
-    return null;
-  }
+  const maxLength = Math.floor(
+    (element.width - STICKY_NOTE_PADDING * 2) / STICKY_NOTE_FOOTER.charWidth,
+  );
+  const chars = Array.from(author);
   return {
-    text,
+    text:
+      chars.length > maxLength
+        ? `${chars
+            .slice(0, maxLength - 1)
+            .join("")
+            .trimEnd()}…`
+        : author,
     x: element.width - STICKY_NOTE_PADDING,
     y: element.height - STICKY_NOTE_FOOTER.baselineFromBottom,
+  };
+};
+
+/**
+ * The nearest width a user can give a note: that of one, two, three… default
+ * notes next to each other, with the gutters between them.
+ */
+export const snapStickyNoteWidth = (width: number, minWidth = 0) => {
+  const step = DEFAULT_STICKY_NOTE_SIZE + STICKY_NOTE_GUTTER;
+  const count = Math.max(
+    1,
+    Math.round((width + STICKY_NOTE_GUTTER) / step) || 1,
+    Math.ceil((minWidth + STICKY_NOTE_GUTTER) / step),
+  );
+  return count * step - STICKY_NOTE_GUTTER;
+};
+
+/**
+ * Snaps the width of a note scaled along with other elements, about the scaled
+ * box's center, so that it stays where it is among them. Its height keeps the
+ * aspect ratio if `proportional`.
+ */
+export const snapScaledStickyNote = (
+  origNote: Pick<ExcalidrawStickyNoteElement, "width" | "height">,
+  box: { x: number; y: number; width: number; height: number },
+  proportional: boolean,
+) => {
+  const width = snapStickyNoteWidth(box.width);
+  const height =
+    proportional && origNote.width
+      ? origNote.height * (width / origNote.width)
+      : box.height;
+  return {
+    x: box.x + (box.width - width) / 2,
+    y: box.y + (box.height - height) / 2,
+    width,
+    height,
   };
 };
 
@@ -710,7 +716,13 @@ export const getStickyNoteLayout = (
 
   const fit = (fontSize: number): FontFit => {
     const font = getFontString({ fontFamily, fontSize });
-    const text = wrapText(originalText, font, maxWidth, renderEnvironment);
+    const text = getShownText(
+      textElement,
+      originalText,
+      font,
+      maxWidth,
+      renderEnvironment,
+    );
     return {
       text,
       fontSize,

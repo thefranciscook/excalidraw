@@ -1763,6 +1763,25 @@ export const TextAlignLeftIcon = createIcon(
   tablerIconProps,
 );
 
+export const BulletListIcon = createIcon(
+  <g
+    stroke="currentColor"
+    fill="none"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    strokeWidth={2}
+  >
+    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+    <line x1="9" y1="6" x2="20" y2="6" />
+    <line x1="9" y1="12" x2="20" y2="12" />
+    <line x1="9" y1="18" x2="20" y2="18" />
+    <line x1="5" y1="6" x2="5" y2="6.01" />
+    <line x1="5" y1="12" x2="5" y2="12.01" />
+    <line x1="5" y1="18" x2="5" y2="18.01" />
+  </g>,
+  tablerIconProps,
+);
+
 export const TextAlignCenterIcon = createIcon(
   <g
     stroke="currentColor"

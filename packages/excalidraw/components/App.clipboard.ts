@@ -23,6 +23,7 @@ import {
   newElementWith,
   newTextElement,
   normalizeText,
+  shortenTextLinks,
   wrapText,
 } from "@excalidraw/element";
 
@@ -475,8 +476,14 @@ export class AppClipboard {
             y: currentY,
           });
 
-          let metrics = measureText(
+          const shownText = shortenTextLinks(
             originalText,
+            fontString,
+            undefined,
+            this.app.renderEnvironment,
+          );
+          let metrics = measureText(
+            shownText,
             fontString,
             lineHeight,
             this.app.renderEnvironment,
@@ -485,12 +492,17 @@ export class AppClipboard {
 
           const text = isTextUnwrapped
             ? wrapText(
-                originalText,
+                shortenTextLinks(
+                  originalText,
+                  fontString,
+                  maxTextWidth,
+                  this.app.renderEnvironment,
+                ),
                 fontString,
                 maxTextWidth,
                 this.app.renderEnvironment,
               )
-            : originalText;
+            : shownText;
 
           metrics = isTextUnwrapped
             ? measureText(

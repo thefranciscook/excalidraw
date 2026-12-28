@@ -762,6 +762,7 @@ export const restoreElement = (
             element.baseHeight ??
             (element as typeof element & { maxHeight?: number }).maxHeight ??
             element.height,
+          ...(element.author && { author: element.author }),
         }),
       );
     case "magicframe":

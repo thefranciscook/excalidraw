@@ -22,6 +22,8 @@ import { getUncroppedWidthAndHeight } from "@excalidraw/element";
 import {
   BOLD_STROKE_RATIO,
   getStyledLines,
+  getTextLinkIconLines,
+  getTextLinkIcons,
   isStyledLine,
 } from "@excalidraw/element";
 import {
@@ -259,25 +261,34 @@ const renderElementToSvg = (
 
       const footer = getStickyNoteFooter(element);
       if (footer) {
-        const dateText = svgRoot.ownerDocument.createElementNS(SVG_NS, "text");
-        dateText.setAttribute("x", `${footer.x}`);
-        dateText.setAttribute("y", `${footer.y}`);
-        dateText.setAttribute("font-family", STICKY_NOTE_FOOTER.fontFamily);
-        dateText.setAttribute("font-size", `${STICKY_NOTE_FOOTER.fontSize}px`);
+        const authorText = svgRoot.ownerDocument.createElementNS(
+          SVG_NS,
+          "text",
+        );
+        authorText.setAttribute("x", `${footer.x}`);
+        authorText.setAttribute("y", `${footer.y}`);
+        authorText.setAttribute("font-family", STICKY_NOTE_FOOTER.fontFamily);
+        authorText.setAttribute(
+          "font-size",
+          `${STICKY_NOTE_FOOTER.fontSize}px`,
+        );
         // `text-anchor` is logical in SVG: pin the direction so an RTL host
         // page can't flip the label to the left edge
-        dateText.setAttribute("text-anchor", "end");
-        dateText.setAttribute("direction", "ltr");
-        dateText.setAttribute(
+        authorText.setAttribute("text-anchor", "end");
+        authorText.setAttribute("direction", "ltr");
+        authorText.setAttribute(
           "fill",
           applyDarkModeFilter(
             element.strokeColor,
             renderConfig.theme === THEME.DARK,
           ),
         );
-        dateText.setAttribute("fill-opacity", `${STICKY_NOTE_FOOTER.opacity}`);
-        dateText.textContent = footer.text;
-        group.appendChild(dateText);
+        authorText.setAttribute(
+          "fill-opacity",
+          `${STICKY_NOTE_FOOTER.opacity}`,
+        );
+        authorText.textContent = footer.text;
+        group.appendChild(authorText);
       }
 
       const g = maybeWrapNodesInFrameClipPath(
@@ -884,6 +895,10 @@ const renderElementToSvg = (
                 "tspan",
               );
               tspan.textContent = run.text;
+              if (run.href !== undefined) {
+                // takes up the icon's place (see below)
+                tspan.setAttribute("fill", "none");
+              }
               if (run.bold) {
                 // keeps the glyph advances, as on canvas (see textStyles.ts)
                 tspan.setAttribute("stroke", textColor);
@@ -919,6 +934,44 @@ const renderElementToSvg = (
           text.setAttribute("direction", direction);
           text.setAttribute("dominant-baseline", "alphabetic");
           node.appendChild(text);
+        }
+        // the icons after addresses, which open them
+        for (const icon of getTextLinkIcons(
+          element,
+          renderConfig.renderEnvironment,
+        )) {
+          const anchor = svgRoot.ownerDocument.createElementNS(SVG_NS, "a");
+          anchor.setAttribute("href", normalizeLink(icon.href));
+          anchor.setAttribute("target", "_blank");
+          anchor.setAttribute("rel", "noopener noreferrer");
+          const hitArea = svgRoot.ownerDocument.createElementNS(SVG_NS, "rect");
+          hitArea.setAttribute("x", `${icon.x}`);
+          hitArea.setAttribute("y", `${icon.y}`);
+          hitArea.setAttribute("width", `${icon.width}`);
+          hitArea.setAttribute("height", `${icon.height}`);
+          hitArea.setAttribute("fill", "transparent");
+          const { lines: iconLines, lineWidth } = getTextLinkIconLines(
+            icon.x,
+            icon.y + verticalOffset,
+            icon.width,
+            element.fontSize,
+          );
+          const path = svgRoot.ownerDocument.createElementNS(SVG_NS, "path");
+          path.setAttribute(
+            "d",
+            iconLines
+              .map(
+                (points) => `M${points.map(([x, y]) => `${x} ${y}`).join("L")}`,
+              )
+              .join(""),
+          );
+          path.setAttribute("fill", "none");
+          path.setAttribute("stroke", textColor);
+          path.setAttribute("stroke-width", `${lineWidth}`);
+          path.setAttribute("stroke-linecap", "round");
+          path.setAttribute("stroke-linejoin", "round");
+          anchor.append(hitArea, path);
+          node.appendChild(anchor);
         }
 
         const g = maybeWrapNodesInFrameClipPath(

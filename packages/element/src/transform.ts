@@ -26,6 +26,7 @@ import {
   toBrandedType,
   getLineHeight,
   DEFAULT_STICKY_NOTE_SIZE,
+  STICKY_NOTE_TEXT_ALIGN,
   isTransparent,
   DEFAULT_ZOOM,
 } from "@excalidraw/common";
@@ -58,6 +59,7 @@ import {
   normalizeStickyNoteGeometry,
 } from "./newElement";
 import { normalizeStickyNoteStrokeColor } from "./stickyNote";
+import { hasTextLinks, shortenTextLinks } from "./textLinks";
 import { measureText, normalizeText } from "./textMeasurements";
 import {
   isArrowElement,
@@ -308,7 +310,9 @@ const bindTextToContainer = (
   const textElement: ExcalidrawTextElement = newTextElement({
     x: 0,
     y: 0,
-    textAlign: TEXT_ALIGN.CENTER,
+    textAlign: isStickyNoteElement(container)
+      ? STICKY_NOTE_TEXT_ALIGN
+      : TEXT_ALIGN.CENTER,
     verticalAlign: VERTICAL_ALIGN.MIDDLE,
     ...textProps,
     containerId: container.id,
@@ -757,9 +761,16 @@ export const convertToExcalidrawElements = (
         const lineHeight = element?.lineHeight || getLineHeight(fontFamily);
         const text = element.text ?? "";
         const normalizedText = normalizeText(text);
-        const metrics = measureText(
+        const font = getFontString({ fontFamily, fontSize });
+        const shownText = shortenTextLinks(
           normalizedText,
-          getFontString({ fontFamily, fontSize }),
+          font,
+          undefined,
+          opts?.renderEnvironment,
+        );
+        const metrics = measureText(
+          shownText,
+          font,
           lineHeight,
           opts?.renderEnvironment,
         );
@@ -770,6 +781,10 @@ export const convertToExcalidrawElements = (
           fontFamily,
           fontSize,
           ...element,
+          ...(hasTextLinks(normalizedText) && {
+            text: shownText,
+            originalText: element.originalText ?? normalizedText,
+          }),
           renderEnvironment: opts?.renderEnvironment,
         });
         break;

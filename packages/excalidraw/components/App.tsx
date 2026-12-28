@@ -155,6 +155,10 @@ import {
   getContainerElement,
   getColorUpdate,
   getStickyNoteMinSize,
+  snapStickyNoteWidth,
+  getTextLinkAtPoint,
+  layoutTextLinks,
+  type TextLinkHit,
   isValidTextContainer,
   redrawTextBoundingBox,
   hasBoundingBox,
@@ -231,6 +235,7 @@ import type {
   FileId,
   NonDeletedExcalidrawElement,
   ExcalidrawTextContainer,
+  ExcalidrawTextElement,
   ExcalidrawFrameLikeElement,
   ExcalidrawMagicFrameElement,
   ExcalidrawIframeLikeElement,
@@ -714,6 +719,10 @@ class App extends React.Component<AppProps, AppState> {
   bindModeHandler: ReturnType<typeof setTimeout> | null = null;
 
   hitLinkElement?: NonDeletedExcalidrawElement;
+  /** the icon after an address in a text that's hovered */
+  private hoveredTextLink: TextLinkHit | null = null;
+  /** …and the one the pointer went down on */
+  private pressedTextLink: TextLinkHit | null = null;
   lastPointerDownEvent: React.PointerEvent<HTMLElement> | null = null;
   /**
    * the handle of the resize in progress while `state.isResizing` — for UI
@@ -3445,6 +3454,7 @@ class App extends React.Component<AppProps, AppState> {
     if (this.isLinksEnabled(prevProps) !== this.isLinksEnabled()) {
       if (!this.isLinksEnabled()) {
         this.hitLinkElement = undefined;
+        this.hoveredTextLink = null;
         hideHyperlinkToolip(this.host.hyperlinkTooltipOwner);
         this.cursor.reset();
       }
@@ -3731,6 +3741,7 @@ class App extends React.Component<AppProps, AppState> {
       .loadSceneFonts(restoredAppState.currentItemFontFamily)
       .then((fontFaces) => {
         this.fonts.onLoaded(fontFaces);
+        this.shortenTextLinks();
       });
 
     if (isElementLink(this.ownerWindow.location.href)) {
@@ -3739,6 +3750,25 @@ class App extends React.Component<AppProps, AppState> {
         fit: "scale-down",
         animation: false,
       });
+    }
+  };
+
+  /** shows the long addresses in texts from before they were shortened */
+  private shortenTextLinks = () => {
+    if (this.unmounted) {
+      return;
+    }
+    const elements = layoutTextLinks(
+      this.scene.getElementsIncludingDeleted(),
+      this.renderEnvironment,
+      this.state.editingTextElement?.id,
+    );
+    if (elements) {
+      // the store goes by elements' versions, which stay: have it take them
+      // all in anew, so that undoing a change doesn't bring the old layout back
+      this.resetStore();
+      this.store.scheduleAction(CaptureUpdateAction.NEVER);
+      this.scene.replaceAllElements(elements);
     }
   };
 
@@ -6564,39 +6594,152 @@ class App extends React.Component<AppProps, AppState> {
     );
     if (lastPointerDownHittingLinkIcon && lastPointerUpHittingLinkIcon) {
       hideHyperlinkToolip(this.host.hyperlinkTooltipOwner);
-      let url = this.hitLinkElement.link;
-      if (url) {
-        url = normalizeLink(url);
-        let customEvent;
-        if (this.props.onLinkOpen) {
-          customEvent = wrapEvent(EVENT.EXCALIDRAW_LINK, event.nativeEvent);
-          this.props.onLinkOpen(
-            {
-              ...this.hitLinkElement,
-              link: url,
-            },
-            customEvent,
-          );
-        }
-        if (!customEvent?.defaultPrevented) {
-          const target = isLocalLink(url) ? "_self" : "_blank";
-          const newWindow = this.ownerWindow.open(undefined, target);
-          // https://mathiasbynens.github.io/rel-noopener/
-          if (newWindow) {
-            newWindow.opener = null;
-            newWindow.location = url;
-          }
-        }
+      if (this.hitLinkElement.link) {
+        this.openLink(
+          this.hitLinkElement,
+          this.hitLinkElement.link,
+          event.nativeEvent,
+        );
       }
     }
   };
 
+  /** opens a link of an element (its own, or one in its text) */
+  public openLink = (
+    element: NonDeletedExcalidrawElement,
+    link: string,
+    event: MouseEvent,
+  ) => {
+    const url = normalizeLink(link);
+    let customEvent;
+    if (this.props.onLinkOpen) {
+      customEvent = wrapEvent(
+        EVENT.EXCALIDRAW_LINK,
+        event as MouseEvent & PointerEvent,
+      );
+      this.props.onLinkOpen({ ...element, link: url }, customEvent);
+    }
+    if (!customEvent?.defaultPrevented) {
+      const target = isLocalLink(url) ? "_self" : "_blank";
+      const newWindow = this.ownerWindow.open(undefined, target);
+      // https://mathiasbynens.github.io/rel-noopener/
+      if (newWindow) {
+        newWindow.opener = null;
+        newWindow.location = url;
+      }
+    }
+  };
+
+  /** the text (or label) hit, unless it's being edited or locked */
+  private getTextWithLinksAtPosition = (
+    scenePointer: Readonly<{ x: number; y: number }>,
+    hitElement: NonDeletedExcalidrawElement | null = this.getElementAtPosition(
+      scenePointer.x,
+      scenePointer.y,
+      { preferSelected: true, includeLockedElements: true },
+    ),
+  ): NonDeleted<ExcalidrawTextElement> | null => {
+    const { type } = this.state.activeTool;
+    if (
+      !hitElement ||
+      hitElement.locked ||
+      !this.isLinksEnabled() ||
+      // (drawing over a text isn't clicking in it)
+      (!this.state.viewModeEnabled &&
+        this.isInteractionEnabled() &&
+        type !== "selection" &&
+        type !== "lasso" &&
+        type !== "hand")
+    ) {
+      return null;
+    }
+    const textElement = isTextElement(hitElement)
+      ? hitElement
+      : getBoundTextElement(hitElement, this.scene.getNonDeletedElementsMap());
+    return textElement &&
+      isNonDeletedElement(textElement) &&
+      textElement.id !== this.state.editingTextElement?.id
+      ? textElement
+      : null;
+  };
+
+  /** the icon after an address in a text at the position */
+  getTextLinkAtPosition = (
+    scenePointer: Readonly<{ x: number; y: number }>,
+    hitElement?: NonDeletedExcalidrawElement | null,
+  ): TextLinkHit | null => {
+    const textElement = this.getTextWithLinksAtPosition(
+      scenePointer,
+      hitElement,
+    );
+    return (
+      textElement &&
+      getTextLinkAtPoint(
+        textElement,
+        scenePointer,
+        (this.editorInterface.isTouchScreen ? 8 : 2) / this.state.zoom.value,
+        this.renderEnvironment,
+      )
+    );
+  };
+
+  /** opens the address whose icon was clicked, if any */
+  private maybeHandleTextLinkClick = (
+    event: React.PointerEvent<HTMLCanvasElement>,
+    scenePointer: { x: number; y: number },
+  ): boolean => {
+    const { pressedTextLink, lastPointerDownEvent } = this;
+    this.pressedTextLink = null;
+    if (
+      !pressedTextLink ||
+      !lastPointerDownEvent ||
+      lastPointerDownEvent.button !== POINTER_BUTTON.MAIN ||
+      pointDistance(
+        pointFrom(lastPointerDownEvent.clientX, lastPointerDownEvent.clientY),
+        pointFrom(event.clientX, event.clientY),
+      ) > DRAGGING_THRESHOLD
+    ) {
+      return false;
+    }
+    const textElement = this.getTextWithLinksAtPosition(scenePointer);
+    if (
+      !textElement ||
+      this.getTextLinkAtPosition(scenePointer)?.href !== pressedTextLink.href
+    ) {
+      return false;
+    }
+    hideHyperlinkToolip(this.host.hyperlinkTooltipOwner);
+    this.openLink(textElement, pressedTextLink.href, event.nativeEvent);
+    return true;
+  };
+
   /**
    * Applies (or clears) the element-link hover affordances — pointer cursor
-   * and tooltip — based on the current `hitLinkElement`. Returns whether a
+   * and tooltip — based on the current `hitLinkElement` or
+   * `hoveredTextLink`. Returns whether a
    * link is being hovered.
    */
   private applyElementLinkHoverAffordance = (): boolean => {
+    if (this.hoveredTextLink) {
+      const { href, center, width, height } = this.hoveredTextLink;
+      this.cursor.set(CURSOR_TYPE.POINTER);
+      showHyperlinkTooltip(
+        {
+          link: href,
+          bounds: [
+            center.x - width / 2,
+            center.y - height / 2,
+            center.x + width / 2,
+            center.y + height / 2,
+          ],
+        },
+        this.state,
+        this.scene.getNonDeletedElementsMap(),
+        this.ownerDocument,
+        this.host.hyperlinkTooltipOwner,
+      );
+      return true;
+    }
     if (
       this.hitLinkElement &&
       !this.state.selectedElementIds[this.hitLinkElement.id]
@@ -6625,6 +6768,10 @@ class App extends React.Component<AppProps, AppState> {
     event: React.PointerEvent<HTMLCanvasElement>,
     scenePointer: { x: number; y: number },
   ): boolean => {
+    if (this.maybeHandleTextLinkClick(event, scenePointer)) {
+      return true;
+    }
+
     if (this.editorInterface.isTouchScreen) {
       const hitElement = this.getElementAtPosition(
         scenePointer.x,
@@ -6685,6 +6832,10 @@ class App extends React.Component<AppProps, AppState> {
     this.hitLinkElement = this.isLinksEnabled()
       ? this.getElementLinkAtPosition(scenePointer, hitElementMightBeLocked)
       : undefined;
+    this.hoveredTextLink = this.getTextLinkAtPosition(
+      scenePointer,
+      hitElementMightBeLocked,
+    );
     if (!this.applyElementLinkHoverAffordance()) {
       this.cursor.reset();
     }
@@ -7319,6 +7470,12 @@ class App extends React.Component<AppProps, AppState> {
         scenePointer,
         hitElementMightBeLocked,
       );
+      this.hoveredTextLink = this.getTextLinkAtPosition(
+        scenePointer,
+        hitElementMightBeLocked,
+      );
+    } else {
+      this.hoveredTextLink = null;
     }
 
     if (!this.applyElementLinkHoverAffordance()) {
@@ -7583,6 +7740,9 @@ class App extends React.Component<AppProps, AppState> {
         // needed by handleElementLinkClick & handleIframeLikeCenterClick
         // (drag-distance & hit checks)
         this.lastPointerDownEvent = event;
+        this.pressedTextLink = this.getTextLinkAtPosition(
+          viewportCoordsToSceneCoords(event, this.state),
+        );
       }
       if (this.isNavigationEnabled()) {
         this.updateGestureOnPointerDown(event);
@@ -7743,6 +7903,9 @@ class App extends React.Component<AppProps, AppState> {
     }
 
     this.lastPointerDownEvent = event;
+    this.pressedTextLink = this.getTextLinkAtPosition(
+      viewportCoordsToSceneCoords(event, this.state),
+    );
 
     // we must exit before we set `cursorButton` state and `savePointer`
     // else it will send pointer state & laser pointer events in collab when
@@ -9920,9 +10083,9 @@ class App extends React.Component<AppProps, AppState> {
 
       if (newElement && isStickyNoteElement(newElement)) {
         // a gesture under the drag threshold is a click: the default square,
-        // centered on the pointer. A drag keeps its size — previewed
-        // unclamped while the pointer is down — and snaps to the minimum
-        // only now, growing away from the origin corner like the drag did
+        // centered on the pointer. A drag — previewed as
+        // drawn while the pointer is down — snaps to the widths notes come
+        // in, and to the minimum height, only now, growing away from the origin corner like the drag did
         const zoom = this.state.zoom.value;
         const isClick =
           newElement.width * zoom < DRAGGING_THRESHOLD &&
@@ -9949,12 +10112,18 @@ class App extends React.Component<AppProps, AppState> {
             fontSize: this.state.currentItemFontSize,
             fontFamily: this.state.currentItemFontFamily,
           });
-          let width = Math.max(newElement.width, minSize.width);
+          let width = snapStickyNoteWidth(
+            shouldMaintainAspectRatio(childEvent)
+              ? newElement.width
+              : Math.max(newElement.width, newElement.height),
+            minSize.width,
+          );
           let height = Math.max(newElement.height, minSize.height);
           if (!shouldMaintainAspectRatio(childEvent)) {
-            // a plain drag is proportional (Shift frees it); the two floors
-            // differ, so the square is kept through the snap
-            width = height = Math.max(width, height);
+            // a plain drag is proportional (Shift frees its height): the
+            // square is kept through the snap
+            width = snapStickyNoteWidth(width, minSize.height);
+            height = width;
           }
           const { originInGrid } = pointerDownState;
           nextGeometry = {

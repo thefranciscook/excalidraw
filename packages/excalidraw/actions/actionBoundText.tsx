@@ -1,6 +1,7 @@
 import {
   BOUND_TEXT_PADDING,
   ROUNDNESS,
+  STICKY_NOTE_TEXT_ALIGN,
   TEXT_ALIGN,
   VERTICAL_ALIGN,
   arrayToMap,
@@ -223,7 +224,9 @@ export const bindTextToContainer = (
   app.scene.mutateElement(textElement, {
     containerId: container.id,
     verticalAlign: VERTICAL_ALIGN.MIDDLE,
-    textAlign: TEXT_ALIGN.CENTER,
+    textAlign: isStickyNoteElement(container)
+      ? STICKY_NOTE_TEXT_ALIGN
+      : TEXT_ALIGN.CENTER,
     autoResize: true,
     angle: (isArrowElement(container) ? 0 : container?.angle ?? 0) as Radians,
     labelPosition: isArrowElement(container)

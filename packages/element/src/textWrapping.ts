@@ -21,6 +21,13 @@ import type { FontString } from "./types";
  * that need metadata such as mapping visual lines back to `originalText`
  * for caret placement or future editor features.
  */
+
+/**
+ * Follows each web address in a shown text, and opens it (see `textLinks.ts`).
+ * Drawn as an icon in the place of this character.
+ */
+export const TEXT_LINK_ICON = "\u2197"; // ↗
+
 let cachedCjkRegex: RegExp | undefined;
 let cachedLineBreakRegex: RegExp | undefined;
 let cachedEmojiRegex: RegExp | undefined;
@@ -418,7 +425,7 @@ export const wrapText = (
  * `a) `, `(iv) `… (see `getListLineMarker`), with any indentation. Or, for
  * other lines, just their indentation.
  */
-const INDENT_PREFIX_REGEX =
+export const INDENT_PREFIX_REGEX =
   /^(?:\s*(?:[•◦▪*-]|\(?(?:\d{1,3}|[a-zA-Z]|[ivxlc]{1,7})[.)])\s+|[ \t]+)(?=\S)/;
 
 /**
@@ -543,6 +550,30 @@ export const getWrappedTextLines = (
 };
 
 /**
+ * Keeps an address and the icon after it on one line: joins their tokens,
+ * which hyphens and the icon (an emoji, to `parseTokens`) would break.
+ */
+const joinLinkTokens = (tokens: string[]) => {
+  if (!tokens.includes(TEXT_LINK_ICON)) {
+    return tokens;
+  }
+  const joined: string[] = [];
+  let wordStart = 0;
+  for (const token of tokens) {
+    if (token === TEXT_LINK_ICON && wordStart < joined.length) {
+      joined.push(joined.splice(wordStart).join("") + token);
+      wordStart = joined.length;
+      continue;
+    }
+    joined.push(token);
+    if (/^\s+$/.test(token) || containsCJK(token)) {
+      wordStart = joined.length;
+    }
+  }
+  return joined;
+};
+
+/**
  * Wraps a single hard line into one or more visual lines.
  *
  * The line-local offsets are tracked in original-text code units so
@@ -556,7 +587,7 @@ const wrapLine = (
   env?: RenderEnvironment,
 ): WrappedTextLine[] => {
   const lines: WrappedTextLine[] = [];
-  const tokens = parseTokens(line);
+  const tokens = joinLinkTokens(parseTokens(line));
 
   let currentLine = "";
   let currentLineStart = lineStart;
@@ -650,7 +681,7 @@ const wrapWord = (
   env?: RenderEnvironment,
 ): WrappedTextLine[] => {
   // multi-codepoint emojis are already broken apart and shouldn't be broken further
-  if (getEmojiRegex().test(word)) {
+  if (!word.endsWith(TEXT_LINK_ICON) && getEmojiRegex().test(word)) {
     return [
       {
         text: word,
@@ -688,6 +719,16 @@ const wrapWord = (
       continue;
     }
 
+    // a link's icon never starts a line: it takes the character before it along
+    const carried =
+      char === TEXT_LINK_ICON && currentLine.length > 1
+        ? currentLine.slice(-1)
+        : "";
+    if (carried) {
+      currentLine = currentLine.slice(0, -1);
+      currentLineEnd -= 1;
+    }
+
     if (currentLine) {
       lines.push({
         text: currentLine,
@@ -696,10 +737,11 @@ const wrapWord = (
       });
     }
 
-    currentLine = char;
-    currentLineStart = charStart;
+    currentLine = carried + char;
+    currentLineStart = charStart - carried.length;
     currentLineEnd = charEnd;
-    currentLineWidth = _charWidth;
+    currentLineWidth =
+      _charWidth + (carried ? charWidth.calculate(carried, font, env) : 0);
     offset = charEnd;
   }
 

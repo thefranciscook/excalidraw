@@ -3,15 +3,19 @@ import React from "react";
 import {
   COLOR_PALETTE,
   DEFAULT_STICKY_NOTE_SIZE,
+  STICKY_NOTE_GUTTER,
+  CODES,
   KEYS,
   STICKY_NOTE_MIN_FONT_SIZE,
   arrayToMap,
 } from "@excalidraw/common";
 import { queryByTestId } from "@testing-library/react";
 import { pointFrom } from "@excalidraw/math";
+import { vi } from "vitest";
 
 import {
   getStickyNoteLayout,
+  getTextLinkIcons,
   getTransformHandles,
   getBaseFontSize,
   resizeMultipleElements,
@@ -129,6 +133,9 @@ const arrowEndY = (id: string) => {
   const arrow = getElement<ExcalidrawArrowElement>(id);
   return arrow.y + arrow.points[arrow.points.length - 1][1];
 };
+
+/** the next width up from the default one */
+const DOUBLE_WIDTH = DEFAULT_STICKY_NOTE_SIZE * 2 + STICKY_NOTE_GUTTER;
 
 describe("sticky notes", () => {
   beforeEach(async () => {
@@ -567,7 +574,39 @@ describe("sticky notes", () => {
         h.elements.map((element) => ({ ...element })),
       );
 
-      // selection bbox: note (100..350) + arrow down to y=900 → 250×800
+      // selection bbox: note (100..350) + arrow down to y=900 → 250×800,
+      // scaled so that the note gets to the next width up
+      const scale = DOUBLE_WIDTH / DEFAULT_STICKY_NOTE_SIZE;
+      act(() => {
+        resizeMultipleElements(
+          h.app.scene.getNonDeletedElements(),
+          h.app.scene.getNonDeletedElementsMap(),
+          "se",
+          h.app.scene,
+          originalElementsMap,
+          {
+            nextWidth: DOUBLE_WIDTH,
+            nextHeight: 800 * scale,
+            shouldMaintainAspectRatio: true,
+          },
+        );
+      });
+
+      // the arrow was scaled with the selection (and so its gap); had the note's
+      // arrow pass re-snapped it, the gap would be back at its ring distance
+      expect(getElement(note.id).width).toBe(DOUBLE_WIDTH);
+      expect(arrowEndY(arrow.id) - noteBottom(note.id)).toBeCloseTo(
+        gap * scale,
+        0,
+      );
+    });
+
+    it("follow a note that snaps to its width in a multi-select resize", () => {
+      const { note, arrow } = createNoteWithArrow("short");
+      const gap = arrowEndY(arrow.id) - noteBottom(note.id);
+      const originalElementsMap = arrayToMap(
+        h.elements.map((element) => ({ ...element })),
+      );
       act(() => {
         resizeMultipleElements(
           h.app.scene.getNonDeletedElements(),
@@ -578,11 +617,8 @@ describe("sticky notes", () => {
           { nextWidth: 500, nextHeight: 1600, shouldMaintainAspectRatio: true },
         );
       });
-
-      // the arrow was scaled with the selection (gap doubled); had the note's
-      // arrow pass re-snapped it, the gap would be back at its ring distance
-      expect(getElement(note.id).width).toBe(500);
-      expect(arrowEndY(arrow.id) - noteBottom(note.id)).toBeCloseTo(gap * 2, 0);
+      expect(getElement(note.id).width).toBe(DOUBLE_WIDTH);
+      expect(arrowEndY(arrow.id) - noteBottom(note.id)).toBeCloseTo(gap, 0);
     });
   });
 
@@ -980,10 +1016,10 @@ describe("sticky notes", () => {
 
     it("resizes proportionally from a corner by default and scales the ceiling", () => {
       const { note, label } = setup();
-      UI.resize(note, "se", [50, 0]);
+      UI.resize(note, "se", [200, 0]);
 
       const resized = getElement<ExcalidrawStickyNoteElement>(note.id);
-      expect(resized.width).toBeGreaterThan(DEFAULT_STICKY_NOTE_SIZE);
+      expect(resized.width).toBe(DOUBLE_WIDTH);
       expect(resized.height).toBeCloseTo(resized.width);
       expect(resized.baseHeight).toBeCloseTo(resized.height);
       expect(ceiling(label.id)).toBeCloseTo(
@@ -993,20 +1029,20 @@ describe("sticky notes", () => {
 
     it("resizes freely from a corner with Shift, leaving the ceiling alone", () => {
       const { note, label } = setup();
-      UI.resize(note, "se", [50, 0], { shift: true });
+      UI.resize(note, "se", [200, 0], { shift: true });
 
       const resized = getElement<ExcalidrawStickyNoteElement>(note.id);
-      expect(resized.width).toBe(DEFAULT_STICKY_NOTE_SIZE + 50);
+      expect(resized.width).toBe(DOUBLE_WIDTH);
       expect(resized.height).toBe(DEFAULT_STICKY_NOTE_SIZE);
       expect(ceiling(label.id)).toBe(28);
     });
 
     it("resizes an edge freely by default, keeping the base height and ceiling", () => {
       const { note, label } = setup();
-      UI.resize(note, "e", [50, 0]);
+      UI.resize(note, "e", [200, 0]);
 
       const resized = getElement<ExcalidrawStickyNoteElement>(note.id);
-      expect(resized.width).toBe(DEFAULT_STICKY_NOTE_SIZE + 50);
+      expect(resized.width).toBe(DOUBLE_WIDTH);
       expect(resized.height).toBe(DEFAULT_STICKY_NOTE_SIZE);
       expect(resized.baseHeight).toBe(DEFAULT_STICKY_NOTE_SIZE);
       expect(ceiling(label.id)).toBe(28);
@@ -1021,15 +1057,13 @@ describe("sticky notes", () => {
 
       const resized = getElement<ExcalidrawStickyNoteElement>(note.id);
       const resizedLabel = getElement<ExcalidrawTextElement>(label.id);
-      // proportional: 150px past the corner on both axes → a 150 square,
-      // mirrored so its bottom-right sits on the original top-left
-      expect(resized.width).toBeCloseTo(150);
-      expect(resized.height).toBeCloseTo(150);
+      // proportional: 150px past the corner on both axes → a square, as narrow
+      // as notes get, mirrored so its bottom-right sits on the original top-left
+      expect(resized.width).toBeCloseTo(DEFAULT_STICKY_NOTE_SIZE);
+      expect(resized.height).toBeCloseTo(DEFAULT_STICKY_NOTE_SIZE);
       expect(resized.x + resized.width).toBeCloseTo(originalX);
       expect(resized.y + resized.height).toBeCloseTo(originalY);
-      expect(ceiling(label.id)).toBeCloseTo(
-        (28 * 150) / DEFAULT_STICKY_NOTE_SIZE,
-      );
+      expect(ceiling(label.id)).toBeCloseTo(28);
       // the label is inside the flipped note and not mirrored
       expect(resizedLabel.angle).toBe(0);
       expect(resizedLabel.x).toBeGreaterThan(resized.x);
@@ -1068,10 +1102,10 @@ describe("sticky notes", () => {
 
     it("constrains an edge with Shift and scales the ceiling", () => {
       const { note, label } = setup();
-      UI.resize(note, "e", [50, 0], { shift: true });
+      UI.resize(note, "e", [200, 0], { shift: true });
 
       const resized = getElement<ExcalidrawStickyNoteElement>(note.id);
-      expect(resized.width).toBeGreaterThan(DEFAULT_STICKY_NOTE_SIZE);
+      expect(resized.width).toBe(DOUBLE_WIDTH);
       expect(resized.height).toBeCloseTo(resized.width);
       expect(ceiling(label.id)).toBeCloseTo(
         (28 * resized.width) / DEFAULT_STICKY_NOTE_SIZE,
@@ -1122,7 +1156,7 @@ describe("sticky notes", () => {
       API.setSelectedElements([getElement(note.id)]);
       UI.updateInput(statsInput("W"), "400");
       let updated = getElement<ExcalidrawStickyNoteElement>(note.id);
-      expect(updated.width).toBe(400);
+      expect(updated.width).toBe(DOUBLE_WIDTH);
       expect(updated.baseHeight).toBe(DEFAULT_STICKY_NOTE_SIZE);
 
       API.setSelectedElements([getElement(note.id), getElement(rectangle.id)]);
@@ -1132,27 +1166,124 @@ describe("sticky notes", () => {
       const groupWidth = statsInput("W");
       UI.updateInput(groupWidth, String(Number(groupWidth.value) * 2));
       updated = getElement<ExcalidrawStickyNoteElement>(note.id);
-      expect(updated.width).toBe(800);
-      expect(getElement<ExcalidrawTextElement>(label.id).baseFontSize).toBe(56);
+      expect(updated.width).toBe(
+        DEFAULT_STICKY_NOTE_SIZE * 4 + STICKY_NOTE_GUTTER * 3,
+      );
+      expect(
+        getElement<ExcalidrawTextElement>(label.id).baseFontSize,
+      ).toBeCloseTo((28 * updated.width) / DOUBLE_WIDTH);
     });
   });
 
-  describe("creation date", () => {
-    it("exports the same absolute date to SVG and canvas, omitting unknown dates", async () => {
+  describe("links", () => {
+    const LINK = "https://www.example.com/some/long/path/to-a-page.html?a=b";
+
+    const addNoteWithLink = () => {
+      const { note, label } = createNote({
+        id: "note",
+        text: `See ${LINK}`,
+        fontSize: 20,
+      });
+      API.setElements([note, label]);
+      layoutNotes(note.id);
+      return { note: getElement<ExcalidrawStickyNoteElement>(note.id), label };
+    };
+    const clickIcon = (label: { id: string }) => {
+      const element = getElement<ExcalidrawTextElement>(label.id);
+      const [icon] = getTextLinkIcons(element);
+      mouse.clickAt(
+        element.x + icon.x + icon.width / 2,
+        element.y + icon.y + icon.height / 2,
+      );
+    };
+
+    it("are shortened, opened by their icon, and whole in the editor", async () => {
+      const open = vi.spyOn(window, "open").mockReturnValue(null);
+      const { note, label } = addNoteWithLink();
+      const shown = getElement<ExcalidrawTextElement>(label.id).text;
+      expect(shown).toContain("example.com/");
+      expect(shown).toContain("…");
+      expect(shown).not.toContain("a=b");
+
+      clickIcon(label);
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(h.state.selectedElementIds).toEqual({});
+      // next to it, the note is selected as ever
+      mouse.clickAt(note.x + 10, note.y + 10);
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(h.state.selectedElementIds).toHaveProperty(note.id);
+
+      mouse.doubleClickAt(note.x + note.width / 2, note.y + note.height / 2);
+      const editor = await getTextEditor();
+      expect(editor.value).toBe(`See ${LINK}`);
+      expect(
+        getElement<ExcalidrawTextElement>(label.id).text.replace(/\s/g, ""),
+      ).toBe(`See${LINK}`);
+      Keyboard.keyPress(KEYS.ESCAPE, editor);
+      expect(getElement<ExcalidrawTextElement>(label.id)).toMatchObject({
+        text: shown,
+        originalText: `See ${LINK}`,
+      });
+      open.mockRestore();
+    });
+  });
+
+  describe("bulleted lists", () => {
+    const addNote = (text: string) => {
+      const { note, label } = createNote({ id: "note", text, fontSize: 20 });
+      API.setElements([note, label]);
+      layoutNotes(note.id);
+      return { note, label };
+    };
+    const textOf = (id: string) =>
+      getElement<ExcalidrawTextElement>(id).originalText;
+
+    it("the button makes the lines selected in the editor one, and back", async () => {
+      const { note, label } = addNote("Title\n\none\ntwo\nafter");
+      mouse.doubleClickAt(note.x + note.width / 2, note.y + note.height / 2);
+      const editor = await getTextEditor();
+      // from the blank line into "two"
+      editor.setSelectionRange(6, 12);
+      UI.clickOnTestId("toggle-bullets");
+      expect(editor.value).toBe("Title\n\n• one\n• two\nafter");
+      // still editing, with the lines selected
+      expect(h.state.editingTextElement).not.toBeNull();
+      UI.clickOnTestId("toggle-bullets");
+      expect(editor.value).toBe("Title\n\none\ntwo\nafter");
+      UI.clickOnTestId("toggle-bullets");
+      Keyboard.keyPress(KEYS.ESCAPE, editor);
+      expect(textOf(label.id)).toBe("Title\n\n• one\n• two\nafter");
+    });
+
+    it("the button and shortcut take the whole text of a selected note", () => {
+      const { note, label } = addNote("one\n\ntwo\n");
+      API.setSelectedElements([getElement(note.id)]);
+      UI.clickOnTestId("toggle-bullets");
+      expect(textOf(label.id)).toBe("• one\n\n• two\n");
+      Keyboard.withModifierKeys({ ctrl: true, shift: true }, () => {
+        Keyboard.codePress(CODES.EIGHT);
+      });
+      expect(textOf(label.id)).toBe("one\n\ntwo\n");
+    });
+  });
+
+  describe("author", () => {
+    it("exports who added a note to SVG and canvas, not the owner or a date", async () => {
       const elements = [
-        API.createElement({
-          type: "stickynote",
-          width: DEFAULT_STICKY_NOTE_SIZE,
-          height: DEFAULT_STICKY_NOTE_SIZE,
-          // a past year, so the label carries it in every "current year"
-          created: new Date(2025, 2, 7, 12).getTime(),
-        }),
+        {
+          ...API.createElement({
+            type: "stickynote",
+            width: DEFAULT_STICKY_NOTE_SIZE,
+            height: DEFAULT_STICKY_NOTE_SIZE,
+          }),
+          author: "Anna",
+        },
         API.createElement({
           type: "stickynote",
           x: 300,
           width: DEFAULT_STICKY_NOTE_SIZE,
           height: DEFAULT_STICKY_NOTE_SIZE,
-          created: null,
+          created: new Date(2025, 2, 7, 12).getTime(),
         }),
       ];
 
@@ -1163,14 +1294,14 @@ describe("sticky notes", () => {
       });
       expect(
         [...svg.querySelectorAll("text")].map((text) => text.textContent),
-      ).toEqual(["7 Mar 2025"]);
+      ).toEqual(["Anna"]);
 
       const canvas = await exportScene({
         type: "canvas",
         data: { elements, files: {} },
       });
       expect(canvas.getContext("2d")?.fillText).toHaveBeenCalledWith(
-        "7 Mar 2025",
+        "Anna",
         expect.any(Number),
         expect.any(Number),
       );

@@ -102,6 +102,11 @@ export type ExcalidrawStickyNoteElement = _ExcalidrawElementBase &
      * note grows above it to fit its label and never shrinks below it
      */
     baseHeight: number;
+    /**
+     * Who added the note, shown on it — set (by the server) only if it was
+     * someone else than the board's owner
+     */
+    author?: string;
   }>;
 
 export type ExcalidrawDiamondElement = _ExcalidrawElementBase & {

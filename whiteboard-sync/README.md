@@ -50,6 +50,13 @@ A board can be open in several places at once: your browser tabs and devices, an
 - Each save that changes something gets the board's next `rev` and a line in `data/journal/<id>.jsonl`: `{rev, at, author, changes: [{id, type, op, version}]}`. The author is `human` for saves from your browser, `claude` for the connector, and `guest` or `guest:<name>` for someone with an edit link. That's the board's history: who changed which element when. To go back to an earlier state, see "Board versions".
 - Deleted elements are dropped from a board a month after their deletion.
 
+## Sticky notes and links
+
+- A note is 250 px wide, or as wide as two, three, … notes with the 30 px gaps between them (530, 810, …). Drawing or resizing one goes to the nearest of these; its height is free. Notes from before this keep their width until they're resized.
+- A note shows who added it in its bottom right corner, unless that's you: "Claude", the label of an edit link, or "Guest" for an edit link without one. Only the server sets this (`stampAuthors` in `scene.js`), so nobody can sign as someone else. When the server starts, notes from before this get theirs from the board's journal.
+- Long web addresses in texts are shown shortened, with an arrow behind each that opens it. The text itself keeps the whole address, which is what you see while you edit it. There, Ctrl/Cmd+click opens an address.
+- The "List" button (Ctrl/Cmd+Shift+8) makes the lines selected in the text editor a bulleted list, or not one anymore. With a note or text selected, it takes all of its lines.
+
 ## Messages on a board
 
 An open board shows messages under the toolbar (`server-sync.js`), each with a close button:

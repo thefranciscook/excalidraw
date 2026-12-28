@@ -281,7 +281,13 @@ export class AppSelectionTool {
           hitElementMightBeLocked,
         );
 
-        if (this.app.hitLinkElement) {
+        if (
+          this.app.hitLinkElement ||
+          this.app.getTextLinkAtPosition(
+            pointerDownState.origin,
+            hitElementMightBeLocked,
+          )
+        ) {
           return true;
         }
 

@@ -13,7 +13,11 @@ import {
   getCommonBounds,
   getElementBounds,
   getNonDeletedElements,
+  hasTextLinks,
+  isTextElement,
+  layoutTextLinks,
 } from "@excalidraw/element";
+import { Fonts } from "@excalidraw/excalidraw/fonts";
 import { exportScene } from "@excalidraw/excalidraw/scene/export";
 import { restoreElements } from "@excalidraw/excalidraw/data/restore";
 
@@ -127,6 +131,21 @@ const readImageSize = (dataURL: string) =>
     img.src = dataURL;
   });
 
+// Texts last changed before long addresses were shortened look as they do in
+// the app, which lays them out anew when it opens a board.
+const shortenTextLinks = async <T extends ExcalidrawElement>(
+  elements: readonly T[],
+) => {
+  const withLinks = elements.some(
+    (el) => isTextElement(el) && hasTextLinks(el.originalText),
+  );
+  if (!withLinks) {
+    return elements;
+  }
+  await Fonts.loadElementsFonts(elements);
+  return layoutTextLinks(elements) || elements;
+};
+
 const render = async (): Promise<RenderResult> => {
   const params = new URLSearchParams(location.hash.slice(1));
   const boardId = params.get("board") || "";
@@ -142,8 +161,8 @@ const render = async (): Promise<RenderResult> => {
   }
 
   const board = await getJSON(`/api/boards/${boardId}`);
-  const elements = getNonDeletedElements(
-    restoreElements(board.elements || [], null),
+  const elements = await shortenTextLinks(
+    getNonDeletedElements(restoreElements(board.elements || [], null)),
   );
 
   let frame: NonDeleted<ExcalidrawFrameLikeElement> | null = null;

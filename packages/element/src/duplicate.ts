@@ -34,6 +34,7 @@ import {
   isArrowElement,
   isBoundToContainer,
   isFrameLikeElement,
+  isStickyNoteElement,
 } from "./typeChecks";
 
 import { getBoundTextElement, getContainerElement } from "./textElement";
@@ -53,6 +54,7 @@ import type {
   GroupId,
   NonDeletedExcalidrawElement,
   NonDeletedSceneElementsMap,
+  ExcalidrawStickyNoteElement,
 } from "./types";
 
 /**
@@ -116,6 +118,10 @@ export const duplicateElement = <TElement extends ExcalidrawElement>(
   copy.id = randomId();
   copy.updated = getUpdatedTimestamp();
   copy.created = copy.updated;
+  if (isStickyNoteElement(element)) {
+    // whoever duplicates a note adds the copy
+    delete (copy as { author?: ExcalidrawStickyNoteElement["author"] }).author;
+  }
   if (randomizeSeed) {
     copy.seed = randomInteger();
     bumpVersion(copy);

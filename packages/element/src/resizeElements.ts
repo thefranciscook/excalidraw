@@ -48,7 +48,7 @@ import {
   getApproxMinLineWidth,
   getApproxMinLineHeight,
 } from "./textMeasurements";
-import { wrapText } from "./textWrapping";
+import { getShownText } from "./textLinks";
 
 import {
   isArrowElement,
@@ -67,6 +67,8 @@ import { isInGroup } from "./groups";
 import {
   getStickyNoteMinSize,
   getStickyNoteResizeIntent,
+  snapScaledStickyNote,
+  snapStickyNoteWidth,
   updateStickyNoteLayout,
 } from "./stickyNote";
 
@@ -386,7 +388,8 @@ export const resizeSingleTextElement = (
 
     const newWidth = Math.max(minWidth, nextWidth);
 
-    const text = wrapText(
+    const text = getShownText(
+      element,
       element.originalText,
       getFontString(element),
       Math.abs(newWidth),
@@ -825,6 +828,19 @@ export const resizeSingleElement = (
       );
       nextWidth = origElement.width * scale;
       nextHeight = origElement.height * scale;
+    }
+  }
+
+  // (a note's height is free: only a gesture that sets its width snaps it)
+  if (
+    isResizingStickyNote &&
+    (shouldMaintainAspectRatio ||
+      handleDirection.includes("e") ||
+      handleDirection.includes("w"))
+  ) {
+    nextWidth = snapStickyNoteWidth(nextWidth, minSize?.width);
+    if (shouldMaintainAspectRatio) {
+      nextHeight = origElement.height * (nextWidth / origElement.width);
     }
   }
 
@@ -1435,6 +1451,8 @@ export const resizeMultipleElements = (
         fixedSegments?: ExcalidrawElbowArrowElement["fixedSegments"];
       };
     }[] = [];
+    // notes that didn't scale with the rest, as their widths go in steps
+    const snappedNotes: NonDeletedExcalidrawElement[] = [];
 
     for (const { orig, latest } of targetElements) {
       // bounded text elements are updated along with their container elements
@@ -1472,6 +1490,16 @@ export const resizeMultipleElements = (
         angle,
         ...rescaledPoints,
       };
+
+      if (isStickyNoteElement(orig) && scaleX !== 1) {
+        Object.assign(
+          update,
+          snapScaledStickyNote(orig, update, keepAspectRatio),
+        );
+        if (Math.abs(update.width - width) > 0.01) {
+          snappedNotes.push(latest);
+        }
+      }
 
       if (isElbowArrow(orig)) {
         // Mirror fixed point binding for elbow arrows
@@ -1620,6 +1648,11 @@ export const resizeMultipleElements = (
           renderEnvironment,
         );
       }
+    }
+
+    // arrows resized along ended up where these notes would have been
+    for (const note of snappedNotes) {
+      updateBoundElements(note, scene, { renderEnvironment });
     }
 
     scene.triggerUpdate();

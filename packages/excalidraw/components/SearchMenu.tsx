@@ -15,7 +15,14 @@ import {
   isElementCompletelyInViewport,
 } from "@excalidraw/element";
 
-import { measureText } from "@excalidraw/element";
+import {
+  TEXT_LINK_ELLIPSIS,
+  getLineHeightInPx,
+  getLineWidth,
+  hasTextLinks,
+  mapShownTextToOriginal,
+  measureText,
+} from "@excalidraw/element";
 
 import {
   KEYS,
@@ -627,12 +634,86 @@ const normalizeWrappedText = (
   return normalizedLines.join("\n");
 };
 
+/**
+ * Where [start, end) of the original text shows in a text with shortened
+ * addresses: a match in a part that doesn't show is marked at the "…".
+ */
+const getMatchedLinesOfShortenedText = (
+  textElement: ExcalidrawTextElement,
+  start: number,
+  end: number,
+  renderEnvironment?: RenderEnvironment,
+) => {
+  const { text, originalText, textAlign } = textElement;
+  const { map } = mapShownTextToOriginal(text, originalText);
+  const font = getFontString(textElement);
+  const height = getLineHeightInPx(
+    textElement.fontSize,
+    textElement.lineHeight,
+  );
+  const matchedLines: SearchMatch["matchedLines"] = [];
+
+  /** the original text up to the next character that shows */
+  const getShownEnd = (index: number) => {
+    let next = index + 1;
+    while (next < map.length && map[next] <= map[index]) {
+      next++;
+    }
+    return next < map.length ? map[next] : originalText.length;
+  };
+
+  let lineStart = 0;
+  text.split("\n").forEach((line, lineNumber) => {
+    let from = -1;
+    let to = -1;
+    for (let i = lineStart; i < lineStart + line.length; i++) {
+      if (map[i] === -1) {
+        continue;
+      }
+      const shownEnd =
+        text[i] === TEXT_LINK_ELLIPSIS ? getShownEnd(i) : map[i] + 1;
+      if (map[i] < end && shownEnd > start) {
+        from = from === -1 ? i : from;
+        to = i + 1;
+      }
+    }
+    if (from !== -1) {
+      const getWidth = (value: string) =>
+        getLineWidth(value, font, renderEnvironment);
+      const spaceToStart =
+        textAlign === "left"
+          ? 0
+          : (textElement.width - getWidth(line)) /
+            (textAlign === "center" ? 2 : 1);
+      matchedLines.push({
+        offsetX: spaceToStart + getWidth(text.slice(lineStart, from)),
+        offsetY: lineNumber * height,
+        width: getWidth(text.slice(from, to)),
+        height,
+        showOnCanvas: true,
+      });
+    }
+    lineStart += line.length + 1;
+  });
+
+  return matchedLines;
+};
+
 const getMatchedLines = (
   textElement: ExcalidrawTextElement,
   searchQuery: SearchQuery,
   index: number,
   renderEnvironment?: RenderEnvironment,
-) => {
+): SearchMatch["matchedLines"] => {
+  if (hasTextLinks(textElement.originalText)) {
+    return getMatchedLinesOfShortenedText(
+      textElement,
+      index,
+      index + searchQuery.length,
+      renderEnvironment,
+    );
+  }
+
   const normalizedText = normalizeWrappedText(
     textElement.text,
     textElement.originalText,

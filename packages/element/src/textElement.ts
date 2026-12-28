@@ -24,8 +24,8 @@ import { LinearElementEditor } from "./linearElementEditor";
 import { getPositionAfterHeightChange } from "./sizeHelpers";
 
 import { updateStickyNoteLayout } from "./stickyNote";
+import { getShownText, hasTextLinks } from "./textLinks";
 import { measureText } from "./textMeasurements";
-import { wrapText } from "./textWrapping";
 
 import {
   isBoundToContainer,
@@ -98,7 +98,10 @@ export const redrawTextBoundingBox = (
     maxWidth = container
       ? getBoundTextMaxWidth(container, textElement)
       : textElement.width;
-    boundTextUpdates.text = wrapText(
+  }
+  if (maxWidth !== undefined || hasTextLinks(textElement.originalText)) {
+    boundTextUpdates.text = getShownText(
+      textElement,
       textElement.originalText,
       getFontString(textElement),
       maxWidth,
@@ -202,7 +205,8 @@ export const handleBindTextResize = (
       (transformHandleType !== "n" && transformHandleType !== "s")
     ) {
       if (text) {
-        text = wrapText(
+        text = getShownText(
+          textElement,
           textElement.originalText,
           getFontString(textElement),
           maxWidth,
@@ -284,7 +288,7 @@ export const computeBoundTextPosition = (
   } else if (boundTextElement.verticalAlign === VERTICAL_ALIGN.BOTTOM) {
     y = containerCoords.y + (maxContainerHeight - boundTextElement.height);
   } else if (isStickyNoteElement(container)) {
-    // a note's label body ends above the creation-date footer, but a label
+    // a note's label body ends above the author footer, but a label
     // centered in that body sits visibly high — center it in the whole
     // padded note while it stays clear of the footer, and only push it up
     // against the body's bottom once it would overlap
@@ -589,7 +593,7 @@ export const getBoundTextMaxHeight = (
 ) => {
   const { height } = container;
   if (isStickyNoteElement(container)) {
-    // the label body ends above the creation-date footer
+    // the label body ends above the author footer
     return Math.max(0, height - STICKY_NOTE_BODY_INSET_Y);
   }
   if (isArrowElement(container)) {
@@ -621,7 +625,12 @@ export const getTextFromElements = (
   const text = elements
     .reduce((acc: string[], element) => {
       if (isTextElement(element)) {
-        acc.push(element.text);
+        // (whole addresses, where the text shows them shortened)
+        acc.push(
+          hasTextLinks(element.originalText)
+            ? element.originalText
+            : element.text,
+        );
       }
       return acc;
     }, [])

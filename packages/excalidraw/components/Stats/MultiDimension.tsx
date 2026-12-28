@@ -13,6 +13,7 @@ import {
   getStickyNoteResizeIntent,
   isStickyNoteBoundText,
   isStickyNoteElement,
+  snapScaledStickyNote,
   updateStickyNoteLayout,
 } from "@excalidraw/element";
 import {
@@ -103,6 +104,9 @@ const resizeElementInGroup = (
   }
 
   const updates = getResizedUpdates(anchorX, anchorY, scale, origElement);
+  if (isStickyNoteElement(origElement) && scale !== 1) {
+    Object.assign(updates, snapScaledStickyNote(origElement, updates, true));
+  }
 
   scene.mutateElement(latestElement, updates);
 

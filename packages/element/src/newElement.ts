@@ -29,8 +29,8 @@ import {
   normalizeStickyNoteStrokeColor,
 } from "./stickyNote";
 import { getBoundTextMaxWidth } from "./textElement";
+import { getShownText, hasTextLinks } from "./textLinks";
 import { normalizeText, measureText } from "./textMeasurements";
-import { wrapText } from "./textWrapping";
 
 import { isLineElement } from "./typeChecks";
 
@@ -541,7 +541,8 @@ export const refreshTextDimensions = (
   textElement: ExcalidrawTextElement,
   container: ExcalidrawTextContainer | null,
   elementsMap: ElementsMap,
-  text = textElement.text,
+  /** the unwrapped text; defaults to the text's current one */
+  originalText?: string,
   /**
    * For a free text that grows with its content (`autoResize`): the widest
    * it may grow to. Crossing it, the text stops growing and wraps at this
@@ -554,18 +555,36 @@ export const refreshTextDimensions = (
   if (textElement.isDeleted) {
     return;
   }
+  const font = getFontString(textElement);
+  const source =
+    originalText ??
+    (hasTextLinks(textElement.originalText)
+      ? textElement.originalText
+      : textElement.text);
+  let text = getShownText(
+    textElement,
+    source,
+    font,
+    undefined,
+    renderEnvironment,
+  );
   if (
     maxWidth !== undefined &&
     !container &&
     textElement.autoResize &&
     textElement.width <= maxWidth
   ) {
-    const font = getFontString(textElement);
     if (
       measureText(text, font, textElement.lineHeight, renderEnvironment).width >
       maxWidth
     ) {
-      const wrappedText = wrapText(text, font, maxWidth, renderEnvironment);
+      const wrappedText = getShownText(
+        textElement,
+        source,
+        font,
+        maxWidth,
+        renderEnvironment,
+      );
       return {
         text: wrappedText,
         autoResize: false,
@@ -580,9 +599,10 @@ export const refreshTextDimensions = (
     }
   }
   if (container || !textElement.autoResize) {
-    text = wrapText(
-      text,
-      getFontString(textElement),
+    text = getShownText(
+      textElement,
+      source,
+      font,
       container
         ? getBoundTextMaxWidth(container, textElement)
         : textElement.width,

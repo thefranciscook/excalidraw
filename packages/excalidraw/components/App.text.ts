@@ -2,6 +2,7 @@ import { flushSync } from "react-dom";
 
 import {
   DEFAULT_VERTICAL_ALIGN,
+  STICKY_NOTE_TEXT_ALIGN,
   TEXT_MAX_WRAP_WIDTH,
   TEXT_TO_CENTER_SNAP_THRESHOLD,
   TEXT_VIEWPORT_PADDING,
@@ -27,6 +28,8 @@ import {
   getElementBounds,
   getLineHeightInPx,
   getStickyNoteLayout,
+  getTextAnchorRatios,
+  hasTextLinks,
   hitElementItself,
   isArrowElement,
   isFrameLikeElement,
@@ -84,6 +87,9 @@ export class AppText {
   constructor(private app: App, private dependencies: AppTextDependencies) {}
 
   public textWysiwygSubmitHandler: ReturnType<typeof textWysiwyg> | null = null;
+  /** bullets the lines selected in the open text editor, or undoes it */
+  public toggleEditorBullets: (() => void) | null = null;
+
   private getTextCreationGridPoint = (x: number, y: number) => {
     const effectiveGridSize = this.app.getEffectiveGridSize();
 
@@ -183,6 +189,7 @@ export class AppText {
     },
   ) {
     const elementsMap = this.app.scene.getElementsMapIncludingDeleted();
+    const { autoResize } = element;
 
     const updateElement = (
       nextOriginalText: string,
@@ -317,6 +324,9 @@ export class AppText {
 
           const isDeleted = !nextOriginalText.trim();
           updateElement(nextOriginalText, isDeleted, { value: textStyles });
+          if (autoResize && !isDeleted && hasTextLinks(nextOriginalText)) {
+            this.unwrapTextOfShortenedLinks(element.id);
+          }
 
           // keyboard-submit keeps focus on the edited object. For bound text, keep
           // the container selected even if the text becomes empty and is deleted.
@@ -406,6 +416,40 @@ export class AppText {
     // modifying element's x/y for sake of editor (case: syncing to remote)
     updateElement(element.originalText, false);
   }
+
+  /**
+   * A text that only started wrapping since an address in it showed in full
+   * while it was edited grows with its content again.
+   */
+  private unwrapTextOfShortenedLinks = (id: ExcalidrawTextElement["id"]) => {
+    const { scene, renderEnvironment } = this.app;
+    const element = scene.getNonDeletedElement(id);
+    if (
+      !element ||
+      !isTextElement(element) ||
+      element.autoResize ||
+      element.containerId
+    ) {
+      return;
+    }
+    const dimensions = refreshTextDimensions(
+      { ...element, autoResize: true },
+      null,
+      scene.getNonDeletedElementsMap(),
+      element.originalText,
+      element.width,
+      renderEnvironment,
+    );
+    if (dimensions) {
+      const anchor = getTextAnchorRatios(element);
+      scene.mutateElement(element, {
+        autoResize: true,
+        ...dimensions,
+        x: element.x + (element.width - dimensions.width) * anchor.x,
+        y: element.y + (element.height - dimensions.height) * anchor.y,
+      });
+    }
+  };
 
   private getSelectedTextElement(
     container?: ExcalidrawTextContainer | null,
@@ -822,7 +866,9 @@ export class AppText {
         fontFamily,
         textAlign:
           arrowEndpointBinding?.textAlign ??
-          (parentCenterPosition
+          (shouldBindToContainer && isStickyNoteElement(container)
+            ? STICKY_NOTE_TEXT_ALIGN
+            : parentCenterPosition
             ? "center"
             : this.app.state.currentItemTextAlign),
         verticalAlign:

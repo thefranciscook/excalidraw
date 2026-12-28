@@ -40,6 +40,62 @@ function mergeElements(stored, incoming) {
   return orderByIndex([...merged.values()]);
 }
 
+/** the name a note shows for who added it; none for the board's owner */
+const authorName = (author) => {
+  if (author === "claude") return "Claude";
+  if (author === "guest") return "Guest";
+  if (typeof author === "string" && author.startsWith("guest:")) return author.slice("guest:".length).trim() || "Guest";
+  return undefined;
+};
+
+const withAuthor = (el, name) => {
+  if (el.author === name) return el;
+  const next = { ...el, author: name };
+  if (!name) delete next.author;
+  return next;
+};
+
+/**
+ * Notes show who added them, unless it was the board's owner. Only the server
+ * knows who that is, so it sets the `author` of the sticky notes in a save by
+ * `author` ("human", "claude", "guest", "guest:<label>"): a note that's
+ * already on the board keeps its own, whatever the save says, a new one gets
+ * who's saving it. (New ones the owner saves stay as they are: an earlier
+ * version's notes come back with their authors.)
+ */
+function stampAuthors(stored, incoming, author) {
+  const current = new Map();
+  for (const el of stored || []) if (isElement(el)) current.set(el.id, el);
+  return (incoming || []).map((el) => {
+    if (!isElement(el) || el.type !== "stickynote") return el;
+    const old = current.get(el.id);
+    if (old) return withAuthor(el, old.author);
+    return author === "human" ? el : withAuthor(el, authorName(author));
+  });
+}
+
+/**
+ * The authors of notes from before these were kept, from the board's journal
+ * (`entries`, oldest first). -> the elements, or null if nothing's missing
+ */
+function fillAuthors(elements, entries) {
+  const addedBy = new Map();
+  for (const entry of entries) {
+    for (const ch of entry.changes || []) {
+      if (ch.op === "add" && !addedBy.has(ch.id)) addedBy.set(ch.id, entry.author);
+    }
+  }
+  let filled = false;
+  const next = (elements || []).map((el) => {
+    if (!isElement(el) || el.type !== "stickynote" || el.author) return el;
+    const name = authorName(addedBy.get(el.id));
+    if (!name) return el;
+    filled = true;
+    return withAuthor(el, name);
+  });
+  return filled ? next : null;
+}
+
 /**
  * What changed from `before` to `after`: elements that are new or whose
  * version went up. An element sent again unchanged (same version) is not a
@@ -179,4 +235,4 @@ function foldChanges(entries, { skipRevs } = {}) {
     .map(({ first, authors, ...c }) => ({ ...c, authors: [...authors] }));
 }
 
-module.exports = { mergeElements, diffElements, restoreTo, clientIsBehind, pruneTombstones, createJournal, foldChanges, orderByIndex };
+module.exports = { mergeElements, stampAuthors, fillAuthors, diffElements, restoreTo, clientIsBehind, pruneTombstones, createJournal, foldChanges, orderByIndex };

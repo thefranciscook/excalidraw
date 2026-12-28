@@ -58,6 +58,7 @@ import {
   getBoundTextMaxHeight,
   getBoundTextMaxWidth,
 } from "./textElement";
+import { getTextLinkIconLines } from "./textLinkIcons";
 import { getLineHeightInPx } from "./textMeasurements";
 import {
   BOLD_STROKE_RATIO,
@@ -506,9 +507,6 @@ const drawElementOnCanvas = (
         fillStickyNoteShape(context, commands);
         strokeStickyNoteEdge(context, commands);
 
-        // the label is absolute, so this cached canvas only goes stale at a
-        // year boundary — and is regenerated on the next zoom, theme or
-        // element change anyway
         const footer = getStickyNoteFooter(element);
         if (footer) {
           context.font = `${STICKY_NOTE_FOOTER.fontSize}px ${STICKY_NOTE_FOOTER.fontFamily}`;
@@ -729,7 +727,8 @@ const drawElementOnCanvas = (
             lineHeightPx,
           );
 
-          // formatted runs (bidi text is drawn as a whole, unformatted)
+          // formatted runs, and the icons after addresses (bidi text is drawn
+          // as a whole, unformatted)
           const styledLines = rtl ? null : getStyledLines(element);
 
           for (let index = 0; index < lines.length; index++) {
@@ -799,6 +798,27 @@ const drawStyledTextLine = (
     context.font = font;
     const x = startX + (prefix ? context.measureText(prefix).width : 0);
     const nextPrefix = prefix + run.text;
+
+    if (run.href !== undefined) {
+      const { lines, lineWidth } = getTextLinkIconLines(
+        x,
+        y,
+        startX + context.measureText(nextPrefix).width - x,
+        element.fontSize,
+      );
+      context.save();
+      context.lineWidth = lineWidth;
+      context.lineCap = "round";
+      context.beginPath();
+      for (const [start, ...points] of lines) {
+        context.moveTo(...start);
+        points.forEach((point) => context.lineTo(...point));
+      }
+      context.stroke();
+      context.restore();
+      prefix = nextPrefix;
+      continue;
+    }
 
     if (run.underline || run.strikethrough) {
       const endX = startX + context.measureText(nextPrefix).width;

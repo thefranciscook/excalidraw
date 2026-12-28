@@ -1,3 +1,6 @@
+import { mapShownTextToOriginal } from "./textLinks";
+import { TEXT_LINK_ICON } from "./textWrapping";
+
 import type { ExcalidrawTextElement, TextStyle, TextStyleRange } from "./types";
 
 /**
@@ -404,80 +407,46 @@ export const remapTextStyles = (
 
 export type StyledRun = TextStyleFlags & {
   text: string;
+  /** the address this run (an icon, see `textLinkIcons.ts`) opens */
+  href?: string;
 };
 
 /** runs of each line of `element.text` (the wrapped text) */
 export type StyledLines = StyledRun[][];
 
-const isTrimmableWhitespace = (char: string) => char === " " || char === "\t";
-
-/**
- * Maps each character of the wrapped `text` to its `originalText` offset,
- * or -1 for characters inserted by wrapping (soft line breaks, list
- * hanging indents). Whitespace trimmed at soft breaks is skipped.
- */
-export const mapWrappedTextToOriginal = (
-  text: string,
-  originalText: string,
-): Int32Array => {
-  const map = new Int32Array(text.length);
-  let j = 0;
-
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i];
-
-    if (char === "\n") {
-      // whitespace trimmed before a soft break
-      while (
-        j < originalText.length &&
-        originalText[j] !== "\n" &&
-        isTrimmableWhitespace(originalText[j])
-      ) {
-        j++;
-      }
-    }
-
-    if (j < originalText.length && originalText[j] === char) {
-      map[i] = j++;
-    } else if (char === "\n" || isTrimmableWhitespace(char)) {
-      // soft line break or hanging indent inserted by wrapping
-      map[i] = -1;
-    } else if (j < originalText.length) {
-      // differs (i.e. unicode normalization), assume a substitution so that
-      // the rest of the text stays aligned
-      map[i] = j++;
-    } else {
-      map[i] = -1;
-    }
-  }
-
-  return map;
-};
-
 const styledLinesCache = new WeakMap<
   ExcalidrawTextElement,
-  StyledLines | null
+  Pick<ExcalidrawTextElement, "text" | "originalText" | "textStyles"> & {
+    lines: StyledLines;
+  }
 >();
 
 /**
- * Splits `element.text` into lines of styled runs. Returns `null` when the
- * element has no formatting (render as plain text).
+ * Splits `element.text` into lines of styled runs, the icons after addresses
+ * being runs of their own. Returns `null` when the element has neither
+ * formatting nor such icons (render as plain text).
  */
 export const getStyledLines = (
   element: ExcalidrawTextElement,
 ): StyledLines | null => {
-  if (!element.textStyles?.length) {
+  const { text, originalText, textStyles } = element;
+
+  if (!textStyles?.length && !text.includes(TEXT_LINK_ICON)) {
     return null;
   }
 
   const cached = styledLinesCache.get(element);
-  if (cached !== undefined) {
-    return cached;
+  if (
+    cached?.text === text &&
+    cached.originalText === originalText &&
+    cached.textStyles === textStyles
+  ) {
+    return cached.lines;
   }
 
-  const { text, originalText } = element;
-  const mask = toMask(element.textStyles, originalText.length);
-  const map = mapWrappedTextToOriginal(text, originalText);
+  const mask = toMask(textStyles, originalText.length);
+  const { map, icons } = mapShownTextToOriginal(text, originalText);
+  const iconLinks = new Map(icons.map(({ index, link }) => [index, link]));
 
   const lines: StyledLines = [];
   let runs: StyledRun[] = [];
@@ -502,6 +471,14 @@ export const getStyledLines = (
       continue;
     }
 
+    const link = iconLinks.get(i);
+    if (link) {
+      flush();
+      runs.push({ text: char, ...maskToFlags(0), href: link.href });
+      runMask = -1;
+      continue;
+    }
+
     const charMask = map[i] === -1 ? 0 : mask[map[i]];
 
     if (charMask !== runMask) {
@@ -515,7 +492,7 @@ export const getStyledLines = (
   flush();
   lines.push(runs);
 
-  styledLinesCache.set(element, lines);
+  styledLinesCache.set(element, { text, originalText, textStyles, lines });
 
   return lines;
 };
@@ -539,10 +516,18 @@ export const getStyledRuns = (
   return runs;
 };
 
-/** whether a line has any formatting (otherwise render it as plain text) */
+/**
+ * whether a line has any formatting, or icons after addresses (otherwise
+ * render it as plain text)
+ */
 export const isStyledLine = (runs: readonly StyledRun[]) =>
   runs.some(
-    (run) => run.bold || run.italic || run.underline || run.strikethrough,
+    (run) =>
+      run.bold ||
+      run.italic ||
+      run.underline ||
+      run.strikethrough ||
+      run.href !== undefined,
   );
 
 /** underline position (below the alphabetic baseline) & thickness */

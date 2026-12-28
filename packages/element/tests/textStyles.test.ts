@@ -1,3 +1,4 @@
+import { mapShownTextToOriginal } from "../src/textLinks";
 import {
   applyMarkdownStrikethrough,
   diffTextEdit,
@@ -5,7 +6,6 @@ import {
   getStyledRuns,
   getTextStyleAt,
   isRangeStyled,
-  mapWrappedTextToOriginal,
   normalizeTextStyles,
   parseMarkdownStrikethrough,
   remapTextStyles,
@@ -198,12 +198,12 @@ describe("textStyles", () => {
       // soft break replaces a (trimmed) space, and a hanging indent is added
       expect(
         Array.from(
-          mapWrappedTextToOriginal("- one two\n  three", "- one two three"),
+          mapShownTextToOriginal("- one two\n  three", "- one two three").map,
         ),
       ).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, -1, -1, -1, 10, 11, 12, 13, 14]);
       // soft break within a word (nothing trimmed)
       expect(
-        Array.from(mapWrappedTextToOriginal("abc\ndef", "abcdef")),
+        Array.from(mapShownTextToOriginal("abc\ndef", "abcdef").map),
       ).toEqual([0, 1, 2, -1, 3, 4, 5]);
     });
 
